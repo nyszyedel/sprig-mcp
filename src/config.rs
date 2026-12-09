@@ -5,11 +5,11 @@ const MASK: &str = "******";
 
 pub fn summarize(env: &Value, query: &str) -> String {
     let sources = property_sources(env);
-    let query = query.to_lowercase();
+    let needle = query.to_lowercase();
     let mut names: Vec<&String> = Vec::new();
     for (_, properties) in &sources {
         for name in properties.keys() {
-            if name.to_lowercase().contains(&query) && !names.contains(&name) {
+            if name.to_lowercase().contains(&needle) && !names.contains(&name) {
                 names.push(name);
             }
         }

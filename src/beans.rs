@@ -7,11 +7,11 @@ const PROXY_MARKER: &str = "$$SpringCGLIB$$";
 
 pub fn summarize(beans: &Value, query: &str) -> String {
     let all = all_beans(beans);
-    let query = query.to_lowercase();
+    let needle = query.to_lowercase();
     let matches: Vec<(&String, &Value)> = all
         .iter()
         .filter(|(name, bean)| {
-            name.to_lowercase().contains(&query) || type_of(bean).to_lowercase().contains(&query)
+            name.to_lowercase().contains(&needle) || type_of(bean).to_lowercase().contains(&needle)
         })
         .map(|(name, bean)| (*name, *bean))
         .collect();

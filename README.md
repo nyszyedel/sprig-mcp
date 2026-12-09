@@ -57,6 +57,14 @@ Or to any other MCP client, for example Cursor's `mcp.json`:
 }
 ```
 
+To inspect several applications at once, for example the services of a microservice setup, name each one:
+
+```bash
+claude mcp add sprig -- sprig-mcp --app orders=http://localhost:8080/actuator --app billing=http://localhost:8081/actuator
+```
+
+Every tool then takes an `app` parameter. Without it, the first application is used.
+
 The application needs the endpoints exposed, for example in `application.properties`:
 
 ```properties

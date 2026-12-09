@@ -8,7 +8,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::{actuator::Actuator, beans, conditions, config, mappings, security};
+use crate::{actuator::Actuator, beans, conditions, config, mappings, metrics, security};
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct MappingsRequest {
@@ -38,6 +38,14 @@ pub struct SimulateRequest {
     roles: Option<Vec<String>>,
     /// Authorities used as they are, e.g. ["SCOPE_read"].
     authorities: Option<Vec<String>>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct MetricsRequest {
+    /// Exact metric name to get its values, e.g. "jvm.memory.used". Any other text lists the metric names that contain it, no name lists all.
+    name: Option<String>,
+    /// Tags to narrow an exact metric down, each as "name:value", e.g. ["area:heap"].
+    tags: Option<Vec<String>>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -147,6 +155,38 @@ impl Sprig {
             .await
             .map(|value| security::simulation(&value))
             .map_err(|error| inspector_hint(format!("{error:#}")))
+    }
+
+    #[tool(
+        description = "Micrometer metrics: lists metric names, or the current values and available tags of one metric, e.g. jvm.memory.used or http.server.requests."
+    )]
+    async fn metrics(
+        &self,
+        Parameters(request): Parameters<MetricsRequest>,
+    ) -> Result<String, String> {
+        let list = self
+            .actuator
+            .get("metrics")
+            .await
+            .map_err(|error| format!("{error:#}"))?;
+        let name = request.name.as_deref();
+        let Some(name) = name.filter(|name| metrics::names(&list).contains(name)) else {
+            return Ok(metrics::matching_names(&list, name));
+        };
+        let tags = request.tags.unwrap_or_default();
+        let query: Vec<(&str, &str)> = tags.iter().map(|tag| ("tag", tag.as_str())).collect();
+        self.actuator
+            .get_with("metrics", &[name], &query)
+            .await
+            .map(|value| metrics::detail(&value))
+            .map_err(|error| {
+                let error = format!("{error:#}");
+                if tags.is_empty() || !error.contains("404") {
+                    error
+                } else {
+                    format!("{name} has no measurements for the tags {tags:?}. Call it without tags to see the available tag values.")
+                }
+            })
     }
 
     async fn fetch(

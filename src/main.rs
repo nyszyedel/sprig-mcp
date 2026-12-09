@@ -3,6 +3,7 @@ mod beans;
 mod conditions;
 mod config;
 mod mappings;
+mod metrics;
 mod security;
 mod server;
 

@@ -13,6 +13,7 @@ A single binary, no JVM or Node.js needed.
 | `beans` | `/beans` | Which beans match a name or class, what do they depend on and who uses them? |
 | `config` | `/env` | Which value does a property have, where does it come from and what does it override? |
 | `conditions` | `/conditions` | Why is an auto-configuration or bean method active or not? |
+| `metrics` | `/metrics` | Which metrics exist and what are their current values? |
 | `security` | `/securityfilterchains` | Which filter chains and authorization rules exist, which chains are never reached, which method security annotations are not checked? |
 | `simulate_request` | `/securityfilterchains/{path}` | Which chain handles a request and is it granted for these roles? |
 
@@ -58,7 +59,7 @@ Or to any other MCP client, for example Cursor's `mcp.json`:
 The application needs the endpoints exposed, for example in `application.properties`:
 
 ```properties
-management.endpoints.web.exposure.include=health,mappings,beans,env,conditions,securityfilterchains
+management.endpoints.web.exposure.include=health,mappings,beans,env,conditions,metrics,securityfilterchains
 ```
 
 Property values are masked by default. To let the agent see them:

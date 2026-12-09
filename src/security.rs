@@ -1,0 +1,246 @@
+use serde_json::Value;
+
+pub fn summarize(report: &Value) -> String {
+    let mut sections = vec![chains(&report["chains"])];
+    let shadowed = items(&report["shadowed"]);
+    if !shadowed.is_empty() {
+        sections.push(format!(
+            "Shadowed chains:\n{}",
+            shadowed
+                .iter()
+                .map(|entry| format!("  {}", shadowed_chain(entry)))
+                .collect::<Vec<_>>()
+                .join("\n")
+        ));
+    }
+    let methods = items(&report["securedMethods"]);
+    if !methods.is_empty() {
+        sections.push(format!(
+            "Secured methods:\n{}",
+            methods
+                .iter()
+                .map(secured_method)
+                .collect::<Vec<_>>()
+                .join("\n")
+        ));
+    }
+    sections.join("\n\n")
+}
+
+pub fn simulation(result: &Value) -> String {
+    let method = text(&result["method"]);
+    let path = text(&result["path"]);
+    let authorities = strings(&result["authorities"]);
+    let user = if authorities.is_empty() {
+        "an anonymous user".to_owned()
+    } else {
+        format!("a user with {}", authorities.join(", "))
+    };
+    let request = format!("{method} {path} by {user}");
+    let chain = &result["chain"];
+    if chain.is_null() {
+        return format!("{request}: no filter chain matches, Spring Security does not handle it.");
+    }
+    let outcome = match result["granted"].as_bool() {
+        Some(true) => "GRANTED".to_owned(),
+        Some(false) => "DENIED".to_owned(),
+        None => "no AuthorizationFilter in this chain, so access is not checked".to_owned(),
+    };
+    let mut lines = vec![
+        format!("{request}: {outcome}"),
+        format!("  handled by {}", chain_name(chain)),
+    ];
+    lines.extend(rules(chain));
+    if let Some(decision) = result["decision"].as_str() {
+        lines.push(format!("  decision: {decision}"));
+    }
+    lines.join("\n")
+}
+
+fn chains(chains: &Value) -> String {
+    let chains = items(chains);
+    if chains.is_empty() {
+        return "No security filter chains.".to_owned();
+    }
+    let described: Vec<String> = chains
+        .iter()
+        .map(|chain| {
+            let mut lines = vec![format!(
+                "{} ({} filters)",
+                chain_name(chain),
+                items(&chain["filters"]).len()
+            )];
+            lines.extend(rules(chain));
+            lines.join("\n")
+        })
+        .collect();
+    format!(
+        "Filter chains in the order they are tried:\n{}",
+        described.join("\n")
+    )
+}
+
+fn chain_name(chain: &Value) -> String {
+    let order = chain["order"].as_i64().unwrap_or_default();
+    let matcher = text(&chain["requestMatcher"]);
+    match chain["beanName"].as_str() {
+        Some(bean) => format!("#{order} {bean} for {matcher}"),
+        None => format!("#{order} for {matcher}"),
+    }
+}
+
+fn rules(chain: &Value) -> Vec<String> {
+    items(&chain["authorizationRules"])
+        .iter()
+        .map(|rule| {
+            format!(
+                "  {} -> {}",
+                text(&rule["requestMatcher"]),
+                text(&rule["access"])
+            )
+        })
+        .collect()
+}
+
+fn shadowed_chain(entry: &Value) -> String {
+    format!(
+        "{} is never reached for {}: {} matches these requests first.",
+        chain_name(&entry["chain"]),
+        text(&entry["pattern"]),
+        chain_name(&entry["shadowedBy"])
+    )
+}
+
+fn secured_method(method: &Value) -> String {
+    let name = format!("{}.{}", text(&method["beanName"]), text(&method["method"]));
+    let ignored = strings(&method["ignoredAnnotations"]);
+    strings(&method["annotations"])
+        .into_iter()
+        .map(|annotation| {
+            if ignored.contains(&annotation) {
+                format!("  {name}: {annotation} NOT CHECKED, this kind of method security is not enabled")
+            } else {
+                format!("  {name}: {annotation}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn items(value: &Value) -> &[Value] {
+    value.as_array().map_or(&[], Vec::as_slice)
+}
+
+fn strings(value: &Value) -> Vec<&str> {
+    items(value).iter().filter_map(Value::as_str).collect()
+}
+
+fn text(value: &Value) -> &str {
+    value.as_str().unwrap_or("?")
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn api_chain() -> Value {
+        json!({
+            "order": 1,
+            "beanName": "apiChain",
+            "requestMatcher": "PathPattern [/api/**]",
+            "filters": ["CsrfFilter", "AuthorizationFilter"],
+            "authorizationRules": [
+                { "requestMatcher": "PathPattern [GET /api/products]", "access": "permitAll" },
+                { "requestMatcher": "any request", "access": "authenticated" }
+            ]
+        })
+    }
+
+    fn admin_chain() -> Value {
+        json!({
+            "order": 2,
+            "beanName": "adminChain",
+            "requestMatcher": "PathPattern [/api/admin/**]",
+            "filters": ["AuthorizationFilter"],
+            "authorizationRules": [{ "requestMatcher": "any request", "access": "hasRole('ADMIN')" }]
+        })
+    }
+
+    #[test]
+    fn summarizes_chains_shadowed_chains_and_secured_methods() {
+        let report = json!({
+            "chains": [api_chain(), admin_chain()],
+            "shadowed": [{ "chain": admin_chain(), "pattern": "/api/admin/**", "shadowedBy": api_chain() }],
+            "securedMethods": [{
+                "beanName": "orderService",
+                "method": "refund(Long)",
+                "annotations": ["@PreAuthorize(\"isAuthenticated()\")", "@Secured({\"ROLE_SUPPORT\"})"],
+                "ignoredAnnotations": ["@Secured({\"ROLE_SUPPORT\"})"]
+            }]
+        });
+        assert_eq!(
+            summarize(&report),
+            "Filter chains in the order they are tried:\n\
+             #1 apiChain for PathPattern [/api/**] (2 filters)\n  \
+             PathPattern [GET /api/products] -> permitAll\n  \
+             any request -> authenticated\n\
+             #2 adminChain for PathPattern [/api/admin/**] (1 filters)\n  \
+             any request -> hasRole('ADMIN')\n\n\
+             Shadowed chains:\n  \
+             #2 adminChain for PathPattern [/api/admin/**] is never reached for /api/admin/**: \
+             #1 apiChain for PathPattern [/api/**] matches these requests first.\n\n\
+             Secured methods:\n  \
+             orderService.refund(Long): @PreAuthorize(\"isAuthenticated()\")\n  \
+             orderService.refund(Long): @Secured({\"ROLE_SUPPORT\"}) NOT CHECKED, this kind of method security is not enabled"
+        );
+    }
+
+    #[test]
+    fn describes_a_granted_request() {
+        let result = json!({
+            "method": "DELETE",
+            "path": "/api/admin/users",
+            "authorities": ["ROLE_USER"],
+            "chain": api_chain(),
+            "granted": true,
+            "decision": "AuthorizationDecision [granted=true]"
+        });
+        assert_eq!(
+            simulation(&result),
+            "DELETE /api/admin/users by a user with ROLE_USER: GRANTED\n  \
+             handled by #1 apiChain for PathPattern [/api/**]\n  \
+             PathPattern [GET /api/products] -> permitAll\n  \
+             any request -> authenticated\n  \
+             decision: AuthorizationDecision [granted=true]"
+        );
+    }
+
+    #[test]
+    fn describes_a_request_no_chain_handles() {
+        let result =
+            json!({ "method": "GET", "path": "/assets/app.css", "authorities": [], "chain": null });
+        assert_eq!(
+            simulation(&result),
+            "GET /assets/app.css by an anonymous user: no filter chain matches, Spring Security does not handle it."
+        );
+    }
+
+    #[test]
+    fn describes_a_chain_without_authorization_filter() {
+        let result = json!({
+            "method": "GET",
+            "path": "/assets/app.css",
+            "authorities": [],
+            "chain": { "order": 0, "beanName": null, "requestMatcher": "PathPattern [/assets/**]", "filters": [], "authorizationRules": [] },
+            "granted": null,
+            "decision": null
+        });
+        assert_eq!(
+            simulation(&result),
+            "GET /assets/app.css by an anonymous user: no AuthorizationFilter in this chain, so access is not checked\n  \
+             handled by #0 for PathPattern [/assets/**]"
+        );
+    }
+}

@@ -3,6 +3,7 @@ mod beans;
 mod conditions;
 mod config;
 mod mappings;
+mod security;
 mod server;
 
 use anyhow::Result;
@@ -23,7 +24,7 @@ struct Args {
 #[tokio::main]
 async fn main() -> Result<()> {
     let args = Args::parse();
-    let service = Sprig::new(Actuator::new(&args.url)).serve(stdio()).await?;
+    let service = Sprig::new(Actuator::new(&args.url)?).serve(stdio()).await?;
     service.waiting().await?;
     Ok(())
 }

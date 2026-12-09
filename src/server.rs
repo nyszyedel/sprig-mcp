@@ -8,7 +8,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::{actuator::Actuator, beans, conditions, config, mappings};
+use crate::{actuator::Actuator, beans, conditions, config, mappings, security};
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct MappingsRequest {
@@ -26,6 +26,18 @@ pub struct BeansRequest {
 pub struct ConditionsRequest {
     /// Part of the auto-configuration class or bean method name, e.g. "DataSource" or "Jackson".
     query: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SimulateRequest {
+    /// Request path without context path, e.g. "/api/admin/users".
+    path: String,
+    /// HTTP method, GET if absent.
+    method: Option<String>,
+    /// Roles of the simulated user, e.g. ["USER", "ADMIN"]. ROLE_ is added if missing. Anonymous user if roles and authorities are absent.
+    roles: Option<Vec<String>>,
+    /// Authorities used as they are, e.g. ["SCOPE_read"].
+    authorities: Option<Vec<String>>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -101,6 +113,42 @@ impl Sprig {
         .await
     }
 
+    #[tool(
+        description = "Spring Security setup: filter chains in the order they are tried with their authorization rules, chains that are never reached because an earlier chain matches first, and methods secured by annotations, including annotations that are silently not checked. Needs spring-security-inspector in the application."
+    )]
+    async fn security(&self) -> Result<String, String> {
+        self.fetch("securityfilterchains", security::summarize)
+            .await
+            .map_err(inspector_hint)
+    }
+
+    #[tool(
+        description = "Simulates a request against Spring Security without sending it: which filter chain handles it and whether access is granted for the given roles or an anonymous user. Needs spring-security-inspector in the application."
+    )]
+    async fn simulate_request(
+        &self,
+        Parameters(request): Parameters<SimulateRequest>,
+    ) -> Result<String, String> {
+        let path: Vec<&str> = request
+            .path
+            .split('/')
+            .filter(|segment| !segment.is_empty())
+            .collect();
+        let roles = request.roles.unwrap_or_default().join(",");
+        let authorities = request.authorities.unwrap_or_default().join(",");
+        let method = request.method.unwrap_or_else(|| "GET".to_owned());
+        let query = [
+            ("method", method.as_str()),
+            ("roles", roles.as_str()),
+            ("authorities", authorities.as_str()),
+        ];
+        self.actuator
+            .get_with("securityfilterchains", &path, &query)
+            .await
+            .map(|value| security::simulation(&value))
+            .map_err(|error| inspector_hint(format!("{error:#}")))
+    }
+
     async fn fetch(
         &self,
         endpoint: &str,
@@ -125,6 +173,16 @@ impl ServerHandler for Sprig {
             .with_instructions(
                 "Inspects a running Spring Boot application through its Actuator endpoints.",
             )
+    }
+}
+
+fn inspector_hint(error: String) -> String {
+    if error.contains("404") {
+        format!(
+            "{error} The endpoint comes from spring-security-inspector, add it to the application: https://github.com/nyszyedel/spring-security-inspector"
+        )
+    } else {
+        error
     }
 }
 

@@ -19,6 +19,7 @@ A single binary, no JVM or Node.js needed.
 | `loggers` | `/loggers` | Which log level does a logger have and is it configured or inherited? |
 | `security` | `/securityfilterchains` | Which filter chains and authorization rules exist, which chains are never reached, which method security annotations are not checked? |
 | `simulate_request` | `/securityfilterchains/{path}` | Which chain handles a request and is it granted for these roles? |
+| `set_log_level` | `POST /loggers/{name}` | Turn on DEBUG for a logger while investigating, only with `--allow-writes` |
 
 The two security tools need [spring-security-inspector](https://github.com/nyszyedel/spring-security-inspector) in the application.
 
@@ -89,6 +90,8 @@ claude mcp add sprig -e SPRIG_USERNAME=admin -e SPRIG_PASSWORD=secret -- sprig-m
 |---|---|---|
 | `--username`, `--password` | `SPRIG_USERNAME`, `SPRIG_PASSWORD` | HTTP basic authentication |
 | `--token` | `SPRIG_TOKEN` | Bearer token, e.g. a JWT |
+
+All tools only read, unless sprig-mcp is started with `--allow-writes`. That adds `set_log_level`, which changes log levels in the running application until it restarts. If the application uses Spring Security, the Actuator endpoints also need CSRF protection disabled for POST requests.
 
 Property values are masked by default. To let the agent see them:
 

@@ -11,21 +11,33 @@ use serde_json::Value;
 use crate::{actuator::Actuator, beans, conditions, config, loggers, mappings, metrics, security};
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct AppRequest {
+    /// Name of the application to inspect. Only needed when several are configured, see the server instructions.
+    app: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct MappingsRequest {
     /// Text that must appear in the HTTP method, path or handler, e.g. "/orders" or "OrderController". Without it, all mappings except Actuator's own are listed.
     filter: Option<String>,
+    /// Name of the application to inspect. Only needed when several are configured, see the server instructions.
+    app: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct BeansRequest {
     /// Part of the bean name or class name, e.g. "OrderService" or "DataSource".
     query: String,
+    /// Name of the application to inspect. Only needed when several are configured, see the server instructions.
+    app: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct ConditionsRequest {
     /// Part of the auto-configuration class or bean method name, e.g. "DataSource" or "Jackson".
     query: String,
+    /// Name of the application to inspect. Only needed when several are configured, see the server instructions.
+    app: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -38,6 +50,8 @@ pub struct SimulateRequest {
     roles: Option<Vec<String>>,
     /// Authorities used as they are, e.g. ["SCOPE_read"].
     authorities: Option<Vec<String>>,
+    /// Name of the application to inspect. Only needed when several are configured, see the server instructions.
+    app: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -46,31 +60,44 @@ pub struct MetricsRequest {
     name: Option<String>,
     /// Tags to narrow an exact metric down, each as "name:value", e.g. ["area:heap"].
     tags: Option<Vec<String>>,
+    /// Name of the application to inspect. Only needed when several are configured, see the server instructions.
+    app: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct LoggersRequest {
     /// Part of the logger or logger group name, e.g. "org.springframework.security" or "web".
     query: String,
+    /// Name of the application to inspect. Only needed when several are configured, see the server instructions.
+    app: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct ConfigRequest {
     /// Full property name or part of it, e.g. "server.port" or "datasource".
     query: String,
+    /// Name of the application to inspect. Only needed when several are configured, see the server instructions.
+    app: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct App {
+    pub name: String,
+    pub url: String,
+    pub actuator: Actuator,
 }
 
 #[derive(Debug, Clone)]
 pub struct Sprig {
-    actuator: Actuator,
+    apps: Vec<App>,
     tool_router: ToolRouter<Self>,
 }
 
 #[tool_router]
 impl Sprig {
-    pub fn new(actuator: Actuator) -> Self {
+    pub fn new(apps: Vec<App>) -> Self {
         Self {
-            actuator,
+            apps,
             tool_router: Self::tool_router(),
         }
     }
@@ -78,8 +105,8 @@ impl Sprig {
     #[tool(
         description = "Health of the Spring Boot application and each of its components (database, disk space, ...)."
     )]
-    async fn health(&self) -> Result<String, String> {
-        self.fetch("health", pretty).await
+    async fn health(&self, Parameters(request): Parameters<AppRequest>) -> Result<String, String> {
+        self.fetch(request.app, "health", pretty).await
     }
 
     #[tool(
@@ -89,7 +116,7 @@ impl Sprig {
         &self,
         Parameters(request): Parameters<MappingsRequest>,
     ) -> Result<String, String> {
-        self.fetch("mappings", |value| {
+        self.fetch(request.app.clone(), "mappings", |value| {
             mappings::summarize(value, request.filter.as_deref())
         })
         .await
@@ -99,8 +126,10 @@ impl Sprig {
         description = "Spring beans whose name or class contains the query, with their scope, the beans they depend on and the beans that use them."
     )]
     async fn beans(&self, Parameters(request): Parameters<BeansRequest>) -> Result<String, String> {
-        self.fetch("beans", |value| beans::summarize(value, &request.query))
-            .await
+        self.fetch(request.app.clone(), "beans", |value| {
+            beans::summarize(value, &request.query)
+        })
+        .await
     }
 
     #[tool(
@@ -110,8 +139,10 @@ impl Sprig {
         &self,
         Parameters(request): Parameters<ConfigRequest>,
     ) -> Result<String, String> {
-        self.fetch("env", |value| config::summarize(value, &request.query))
-            .await
+        self.fetch(request.app.clone(), "env", |value| {
+            config::summarize(value, &request.query)
+        })
+        .await
     }
 
     #[tool(
@@ -121,7 +152,7 @@ impl Sprig {
         &self,
         Parameters(request): Parameters<ConditionsRequest>,
     ) -> Result<String, String> {
-        self.fetch("conditions", |value| {
+        self.fetch(request.app.clone(), "conditions", |value| {
             conditions::summarize(value, &request.query)
         })
         .await
@@ -130,8 +161,11 @@ impl Sprig {
     #[tool(
         description = "Spring Security setup: filter chains in the order they are tried with their authorization rules, chains that are never reached because an earlier chain matches first, and methods secured by annotations, including annotations that are silently not checked. Needs spring-security-inspector in the application."
     )]
-    async fn security(&self) -> Result<String, String> {
-        self.fetch("securityfilterchains", security::summarize)
+    async fn security(
+        &self,
+        Parameters(request): Parameters<AppRequest>,
+    ) -> Result<String, String> {
+        self.fetch(request.app, "securityfilterchains", security::summarize)
             .await
             .map_err(inspector_hint)
     }
@@ -156,7 +190,7 @@ impl Sprig {
             ("roles", roles.as_str()),
             ("authorities", authorities.as_str()),
         ];
-        self.actuator
+        self.actuator(request.app.as_deref())?
             .get_with("securityfilterchains", &path, &query)
             .await
             .map(|value| security::simulation(&value))
@@ -170,8 +204,8 @@ impl Sprig {
         &self,
         Parameters(request): Parameters<MetricsRequest>,
     ) -> Result<String, String> {
-        let list = self
-            .actuator
+        let actuator = self.actuator(request.app.as_deref())?;
+        let list = actuator
             .get("metrics")
             .await
             .map_err(|error| format!("{error:#}"))?;
@@ -181,7 +215,7 @@ impl Sprig {
         };
         let tags = request.tags.unwrap_or_default();
         let query: Vec<(&str, &str)> = tags.iter().map(|tag| ("tag", tag.as_str())).collect();
-        self.actuator
+        actuator
             .get_with("metrics", &[name], &query)
             .await
             .map(|value| metrics::detail(&value))
@@ -202,20 +236,29 @@ impl Sprig {
         &self,
         Parameters(request): Parameters<LoggersRequest>,
     ) -> Result<String, String> {
-        self.fetch("loggers", |value| loggers::summarize(value, &request.query))
-            .await
+        self.fetch(request.app.clone(), "loggers", |value| {
+            loggers::summarize(value, &request.query)
+        })
+        .await
     }
 
     async fn fetch(
         &self,
+        app: Option<String>,
         endpoint: &str,
         summarize: impl FnOnce(&Value) -> String,
     ) -> Result<String, String> {
-        self.actuator
+        self.actuator(app.as_deref())?
             .get(endpoint)
             .await
             .map(|value| summarize(&value))
             .map_err(|error| format!("{error:#}"))
+    }
+}
+
+impl Sprig {
+    fn actuator(&self, name: Option<&str>) -> Result<&Actuator, String> {
+        select(&self.apps, name).map(|app| &app.actuator)
     }
 }
 
@@ -227,10 +270,46 @@ impl ServerHandler for Sprig {
                 env!("CARGO_PKG_NAME"),
                 env!("CARGO_PKG_VERSION"),
             ))
-            .with_instructions(
-                "Inspects a running Spring Boot application through its Actuator endpoints.",
-            )
+            .with_instructions(instructions(&self.apps))
     }
+}
+
+fn select<'a>(apps: &'a [App], name: Option<&str>) -> Result<&'a App, String> {
+    let Some(name) = name else {
+        return apps
+            .first()
+            .ok_or_else(|| "No application configured.".to_owned());
+    };
+    apps.iter().find(|app| app.name == name).ok_or_else(|| {
+        format!(
+            "Unknown app '{name}'. Known apps: {}.",
+            names(apps).join(", ")
+        )
+    })
+}
+
+fn instructions(apps: &[App]) -> String {
+    match apps {
+        [app] => format!(
+            "Inspects the running Spring Boot application at {} through its Actuator endpoints.",
+            app.url
+        ),
+        _ => {
+            let listed: Vec<String> = apps
+                .iter()
+                .map(|app| format!("{} ({})", app.name, app.url))
+                .collect();
+            format!(
+                "Inspects these running Spring Boot applications through their Actuator endpoints: {}. Pass the name as `app` to every tool; without it, {} is used.",
+                listed.join(", "),
+                names(apps)[0]
+            )
+        }
+    }
+}
+
+fn names(apps: &[App]) -> Vec<&str> {
+    apps.iter().map(|app| app.name.as_str()).collect()
 }
 
 fn inspector_hint(error: String) -> String {
@@ -245,4 +324,49 @@ fn inspector_hint(error: String) -> String {
 
 fn pretty(value: &Value) -> String {
     serde_json::to_string_pretty(value).unwrap_or_else(|_| value.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::actuator::Auth;
+
+    fn apps() -> Vec<App> {
+        ["orders", "billing"]
+            .iter()
+            .enumerate()
+            .map(|(index, name)| {
+                let url = format!("http://localhost:{}/actuator", 8080 + index);
+                App {
+                    name: (*name).to_owned(),
+                    actuator: Actuator::new(&url, Auth::None).unwrap(),
+                    url,
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn selects_the_first_app_by_default_and_others_by_name() {
+        let apps = apps();
+        assert_eq!(select(&apps, None).unwrap().name, "orders");
+        assert_eq!(select(&apps, Some("billing")).unwrap().name, "billing");
+        assert_eq!(
+            select(&apps, Some("shipping")).unwrap_err(),
+            "Unknown app 'shipping'. Known apps: orders, billing."
+        );
+    }
+
+    #[test]
+    fn instructions_name_every_app() {
+        let apps = apps();
+        assert_eq!(
+            instructions(&apps[..1]),
+            "Inspects the running Spring Boot application at http://localhost:8080/actuator through its Actuator endpoints."
+        );
+        assert_eq!(
+            instructions(&apps),
+            "Inspects these running Spring Boot applications through their Actuator endpoints: orders (http://localhost:8080/actuator), billing (http://localhost:8081/actuator). Pass the name as `app` to every tool; without it, orders is used."
+        );
+    }
 }

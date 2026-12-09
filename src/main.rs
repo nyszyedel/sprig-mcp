@@ -14,7 +14,7 @@ use rmcp::{ServiceExt, transport::stdio};
 
 use crate::{
     actuator::{Actuator, Auth},
-    server::Sprig,
+    server::{App, Sprig},
 };
 
 /// MCP server that lets AI agents inspect a running Spring Boot application.
@@ -22,8 +22,16 @@ use crate::{
 #[command(version)]
 struct Args {
     /// Base URL of the Actuator endpoints.
-    #[arg(long, default_value = "http://localhost:8080/actuator")]
+    #[arg(
+        long,
+        default_value = "http://localhost:8080/actuator",
+        conflicts_with = "app"
+    )]
     url: String,
+
+    /// Application to inspect as name=url, repeatable to inspect several, e.g. --app orders=http://localhost:8080/actuator.
+    #[arg(long, value_parser = named_url)]
+    app: Vec<(String, String)>,
 
     /// User name for HTTP basic authentication.
     #[arg(
@@ -54,6 +62,25 @@ struct Args {
 }
 
 impl Args {
+    fn apps(self) -> Result<Vec<App>> {
+        let targets = if self.app.is_empty() {
+            vec![("app".to_owned(), self.url.clone())]
+        } else {
+            self.app.clone()
+        };
+        let auth = self.auth();
+        targets
+            .into_iter()
+            .map(|(name, url)| {
+                Ok(App {
+                    name,
+                    actuator: Actuator::new(&url, auth.clone())?,
+                    url,
+                })
+            })
+            .collect()
+    }
+
     fn auth(self) -> Auth {
         match (self.username, self.password, self.token) {
             (Some(username), Some(password), _) => Auth::Basic { username, password },
@@ -63,13 +90,19 @@ impl Args {
     }
 }
 
+fn named_url(value: &str) -> Result<(String, String), String> {
+    match value.split_once('=') {
+        Some((name, url)) if !name.is_empty() && !url.is_empty() => {
+            Ok((name.to_owned(), url.to_owned()))
+        }
+        _ => Err(format!("expected name=url, got '{value}'")),
+    }
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
-    let args = Args::parse();
-    let url = args.url.clone();
-    let service = Sprig::new(Actuator::new(&url, args.auth())?)
-        .serve(stdio())
-        .await?;
+    let apps = Args::parse().apps()?;
+    let service = Sprig::new(apps).serve(stdio()).await?;
     service.waiting().await?;
     Ok(())
 }

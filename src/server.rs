@@ -8,7 +8,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::{actuator::Actuator, beans, conditions, config, mappings, metrics, security};
+use crate::{actuator::Actuator, beans, conditions, config, loggers, mappings, metrics, security};
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct MappingsRequest {
@@ -46,6 +46,12 @@ pub struct MetricsRequest {
     name: Option<String>,
     /// Tags to narrow an exact metric down, each as "name:value", e.g. ["area:heap"].
     tags: Option<Vec<String>>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct LoggersRequest {
+    /// Part of the logger or logger group name, e.g. "org.springframework.security" or "web".
+    query: String,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -187,6 +193,17 @@ impl Sprig {
                     format!("{name} has no measurements for the tags {tags:?}. Call it without tags to see the available tag values.")
                 }
             })
+    }
+
+    #[tool(
+        description = "Log levels of loggers and logger groups whose name contains the query: the effective level and whether it is configured or inherited."
+    )]
+    async fn loggers(
+        &self,
+        Parameters(request): Parameters<LoggersRequest>,
+    ) -> Result<String, String> {
+        self.fetch("loggers", |value| loggers::summarize(value, &request.query))
+            .await
     }
 
     async fn fetch(

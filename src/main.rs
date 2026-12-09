@@ -2,6 +2,7 @@ mod actuator;
 mod beans;
 mod conditions;
 mod config;
+mod loggers;
 mod mappings;
 mod metrics;
 mod security;

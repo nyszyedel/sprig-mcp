@@ -22,7 +22,13 @@ The two security tools need [spring-security-inspector](https://github.com/nyszy
 
 ## Install
 
-macOS and Linux:
+With Homebrew:
+
+```bash
+brew install nyszyedel/tap/sprig-mcp
+```
+
+macOS and Linux without Homebrew:
 
 ```bash
 curl --proto '=https' --tlsv1.2 -LsSf https://github.com/nyszyedel/sprig-mcp/releases/latest/download/sprig-mcp-installer.sh | sh

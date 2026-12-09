@@ -8,7 +8,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::{actuator::Actuator, beans, config, mappings};
+use crate::{actuator::Actuator, beans, conditions, config, mappings};
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct MappingsRequest {
@@ -19,6 +19,12 @@ pub struct MappingsRequest {
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct BeansRequest {
     /// Part of the bean name or class name, e.g. "OrderService" or "DataSource".
+    query: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ConditionsRequest {
+    /// Part of the auto-configuration class or bean method name, e.g. "DataSource" or "Jackson".
     query: String,
 }
 
@@ -80,6 +86,19 @@ impl Sprig {
     ) -> Result<String, String> {
         self.fetch("env", |value| config::summarize(value, &request.query))
             .await
+    }
+
+    #[tool(
+        description = "Explains why auto-configurations and their bean methods are active or not: every condition that passed or failed, e.g. a missing class, bean or property."
+    )]
+    async fn conditions(
+        &self,
+        Parameters(request): Parameters<ConditionsRequest>,
+    ) -> Result<String, String> {
+        self.fetch("conditions", |value| {
+            conditions::summarize(value, &request.query)
+        })
+        .await
     }
 
     async fn fetch(

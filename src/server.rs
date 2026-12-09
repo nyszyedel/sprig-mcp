@@ -8,7 +8,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::{actuator::Actuator, beans, mappings};
+use crate::{actuator::Actuator, beans, config, mappings};
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct MappingsRequest {
@@ -19,6 +19,12 @@ pub struct MappingsRequest {
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct BeansRequest {
     /// Part of the bean name or class name, e.g. "OrderService" or "DataSource".
+    query: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ConfigRequest {
+    /// Full property name or part of it, e.g. "server.port" or "datasource".
     query: String,
 }
 
@@ -62,6 +68,17 @@ impl Sprig {
     )]
     async fn beans(&self, Parameters(request): Parameters<BeansRequest>) -> Result<String, String> {
         self.fetch("beans", |value| beans::summarize(value, &request.query))
+            .await
+    }
+
+    #[tool(
+        description = "Configuration properties whose name contains the query: the effective value, the property source it comes from and the definitions it overrides."
+    )]
+    async fn config(
+        &self,
+        Parameters(request): Parameters<ConfigRequest>,
+    ) -> Result<String, String> {
+        self.fetch("env", |value| config::summarize(value, &request.query))
             .await
     }
 

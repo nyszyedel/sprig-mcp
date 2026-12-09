@@ -1,0 +1,121 @@
+use serde_json::{Map, Value};
+
+const LIMIT: usize = 30;
+const MASK: &str = "******";
+
+pub fn summarize(env: &Value, query: &str) -> String {
+    let sources = property_sources(env);
+    let query = query.to_lowercase();
+    let mut names: Vec<&String> = Vec::new();
+    for (_, properties) in &sources {
+        for name in properties.keys() {
+            if name.to_lowercase().contains(&query) && !names.contains(&name) {
+                names.push(name);
+            }
+        }
+    }
+    if names.is_empty() {
+        return format!("No property name contains '{query}'.");
+    }
+    names.sort();
+    let mut report: Vec<String> = names
+        .iter()
+        .take(LIMIT)
+        .map(|name| describe(name, &sources))
+        .collect();
+    if names.len() > LIMIT {
+        report.push(format!(
+            "... and {} more. Use a more specific query.",
+            names.len() - LIMIT
+        ));
+    }
+    if report.iter().any(|entry| entry.contains(MASK)) {
+        report.push(
+            "Values are masked. Set management.endpoint.env.show-values=always (or when-authorized) to see them."
+                .to_owned(),
+        );
+    }
+    report.join("\n\n")
+}
+
+fn property_sources(env: &Value) -> Vec<(&str, &Map<String, Value>)> {
+    env["propertySources"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|source| Some((source["name"].as_str()?, source["properties"].as_object()?)))
+        .collect()
+}
+
+fn describe(name: &str, sources: &[(&str, &Map<String, Value>)]) -> String {
+    let mut definitions = sources
+        .iter()
+        .filter_map(|(source, properties)| Some((*source, properties.get(name)?)));
+    let Some((source, property)) = definitions.next() else {
+        return name.to_owned();
+    };
+    let mut lines = vec![format!("{name} = {}", definition(source, property))];
+    lines.extend(
+        definitions
+            .map(|(source, property)| format!("  overrides {}", definition(source, property))),
+    );
+    lines.join("\n")
+}
+
+fn definition(source: &str, property: &Value) -> String {
+    let value = match &property["value"] {
+        Value::String(text) => text.clone(),
+        other => other.to_string(),
+    };
+    match property["origin"].as_str() {
+        Some(origin) => format!("{value} (from {source}, {origin})"),
+        None => format!("{value} (from {source})"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn env() -> Value {
+        json!({ "propertySources": [
+            { "name": "server.ports", "properties": {} },
+            { "name": "systemProperties", "properties": {
+                "server.port": { "value": "9090" }
+            } },
+            { "name": "Config resource 'class path resource [application.properties]'", "properties": {
+                "server.port": { "value": "8080", "origin": "class path resource [application.properties] - 1:13" },
+                "spring.datasource.url": { "value": "******", "origin": "class path resource [application.properties] - 2:23" }
+            } },
+            { "name": "systemEnvironment" }
+        ] })
+    }
+
+    #[test]
+    fn shows_effective_value_and_overridden_definitions() {
+        assert_eq!(
+            summarize(&env(), "server.port"),
+            "server.port = 9090 (from systemProperties)\n  \
+             overrides 8080 (from Config resource 'class path resource [application.properties]', class path resource [application.properties] - 1:13)"
+        );
+    }
+
+    #[test]
+    fn explains_how_to_unmask_values() {
+        let report = summarize(&env(), "datasource");
+        assert!(report.starts_with("spring.datasource.url = ******"));
+        assert!(report.ends_with(
+            "management.endpoint.env.show-values=always (or when-authorized) to see them."
+        ));
+    }
+
+    #[test]
+    fn reports_when_nothing_matches() {
+        assert_eq!(
+            summarize(&env(), "kafka"),
+            "No property name contains 'kafka'."
+        );
+    }
+}

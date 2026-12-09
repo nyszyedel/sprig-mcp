@@ -1,12 +1,20 @@
 use rmcp::{
     ServerHandler,
-    handler::server::router::tool::ToolRouter,
+    handler::server::{router::tool::ToolRouter, wrapper::Parameters},
     model::{Implementation, ServerCapabilities, ServerConfig},
     tool, tool_handler, tool_router,
 };
+use schemars::JsonSchema;
+use serde::Deserialize;
 use serde_json::Value;
 
-use crate::actuator::Actuator;
+use crate::{actuator::Actuator, mappings};
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct MappingsRequest {
+    /// Text that must appear in the HTTP method, path or handler, e.g. "/orders" or "OrderController". Without it, all mappings except Actuator's own are listed.
+    filter: Option<String>,
+}
 
 #[derive(Debug, Clone)]
 pub struct Sprig {
@@ -27,14 +35,31 @@ impl Sprig {
         description = "Health of the Spring Boot application and each of its components (database, disk space, ...)."
     )]
     async fn health(&self) -> Result<String, String> {
-        self.fetch("health").await
+        self.fetch("health", pretty).await
     }
 
-    async fn fetch(&self, endpoint: &str) -> Result<String, String> {
+    #[tool(
+        description = "HTTP endpoints of the application: method, path and the controller method that handles it."
+    )]
+    async fn mappings(
+        &self,
+        Parameters(request): Parameters<MappingsRequest>,
+    ) -> Result<String, String> {
+        self.fetch("mappings", |value| {
+            mappings::summarize(value, request.filter.as_deref())
+        })
+        .await
+    }
+
+    async fn fetch(
+        &self,
+        endpoint: &str,
+        summarize: impl FnOnce(&Value) -> String,
+    ) -> Result<String, String> {
         self.actuator
             .get(endpoint)
             .await
-            .map(|value| pretty(&value))
+            .map(|value| summarize(&value))
             .map_err(|error| format!("{error:#}"))
     }
 }

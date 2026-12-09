@@ -1,4 +1,5 @@
 mod actuator;
+mod mappings;
 mod server;
 
 use anyhow::Result;

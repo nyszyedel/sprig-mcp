@@ -73,6 +73,16 @@ pub struct LoggersRequest {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct SetLogLevelRequest {
+    /// Full logger or logger group name, e.g. "org.springframework.security" or "ROOT".
+    logger: String,
+    /// New level: TRACE, DEBUG, INFO, WARN, ERROR or OFF. Without it, the configured level is removed and the logger inherits its parent's level again.
+    level: Option<String>,
+    /// Name of the application to change. Only needed when several are configured, see the server instructions.
+    app: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct ConfigRequest {
     /// Full property name or part of it, e.g. "server.port" or "datasource".
     query: String,
@@ -95,11 +105,12 @@ pub struct Sprig {
 
 #[tool_router]
 impl Sprig {
-    pub fn new(apps: Vec<App>) -> Self {
-        Self {
-            apps,
-            tool_router: Self::tool_router(),
+    pub fn new(apps: Vec<App>, allow_writes: bool) -> Self {
+        let mut tool_router = Self::tool_router();
+        if !allow_writes {
+            tool_router.remove_route("set_log_level");
         }
+        Self { apps, tool_router }
     }
 
     #[tool(
@@ -230,6 +241,38 @@ impl Sprig {
     }
 
     #[tool(
+        description = "Changes the log level of a logger or logger group in the running application, e.g. to DEBUG while investigating a problem. Takes effect immediately and lasts until the application restarts."
+    )]
+    async fn set_log_level(
+        &self,
+        Parameters(request): Parameters<SetLogLevelRequest>,
+    ) -> Result<String, String> {
+        let level = match request.level.as_deref().map(str::to_uppercase) {
+            Some(level) if !LEVELS.contains(&level.as_str()) => {
+                return Err(format!(
+                    "Unknown level '{level}'. Use one of {}.",
+                    LEVELS.join(", ")
+                ));
+            }
+            level => level,
+        };
+        let actuator = self.actuator(request.app.as_deref())?;
+        actuator
+            .post(
+                "loggers",
+                &[&request.logger],
+                &serde_json::json!({ "configuredLevel": level }),
+            )
+            .await
+            .map_err(|error| format!("{error:#}"))?;
+        let current = actuator
+            .get_with("loggers", &[&request.logger], &[])
+            .await
+            .map_err(|error| format!("{error:#}"))?;
+        Ok(loggers::changed(&request.logger, &current))
+    }
+
+    #[tool(
         description = "Log levels of loggers and logger groups whose name contains the query: the effective level and whether it is configured or inherited."
     )]
     async fn loggers(
@@ -273,6 +316,8 @@ impl ServerHandler for Sprig {
             .with_instructions(instructions(&self.apps))
     }
 }
+
+const LEVELS: [&str; 6] = ["TRACE", "DEBUG", "INFO", "WARN", "ERROR", "OFF"];
 
 fn select<'a>(apps: &'a [App], name: Option<&str>) -> Result<&'a App, String> {
     let Some(name) = name else {

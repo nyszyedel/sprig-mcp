@@ -1,7 +1,7 @@
 use std::fmt;
 
 use anyhow::{Context, Result, anyhow, bail};
-use reqwest::{StatusCode, Url, redirect::Policy};
+use reqwest::{RequestBuilder, Response, StatusCode, Url, redirect::Policy};
 use serde_json::Value;
 
 #[derive(Clone)]
@@ -50,13 +50,36 @@ impl Actuator {
         query: &[(&str, &str)],
     ) -> Result<Value> {
         let url = self.url(endpoint, path, query)?;
+        let response = self
+            .send(self.http.get(url.clone()), &url, endpoint)
+            .await?;
+        response
+            .json()
+            .await
+            .with_context(|| format!("{url} did not return JSON"))
+    }
+
+    pub async fn post(&self, endpoint: &str, path: &[&str], body: &Value) -> Result<()> {
+        let url = self.url(endpoint, path, &[])?;
+        self.send(self.http.post(url.clone()).json(body), &url, endpoint)
+            .await
+            .map_err(|error| {
+                if error.to_string().contains("need authentication") {
+                    error.context(format!(
+                        "Spring Security rejected the change to {url}. Besides authentication, POST requests need CSRF protection disabled for the Actuator endpoints, e.g. csrf.ignoringRequestMatchers(EndpointRequest.toAnyEndpoint())"
+                    ))
+                } else {
+                    error
+                }
+            })?;
+        Ok(())
+    }
+
+    async fn send(&self, request: RequestBuilder, url: &Url, endpoint: &str) -> Result<Response> {
         let request = match &self.auth {
-            Auth::None => self.http.get(url.clone()),
-            Auth::Basic { username, password } => self
-                .http
-                .get(url.clone())
-                .basic_auth(username, Some(password)),
-            Auth::Bearer(token) => self.http.get(url.clone()).bearer_auth(token),
+            Auth::None => request,
+            Auth::Basic { username, password } => request.basic_auth(username, Some(password)),
+            Auth::Bearer(token) => request.bearer_auth(token),
         };
         let response = request
             .send()
@@ -79,10 +102,7 @@ impl Actuator {
         if !status.is_success() && status != StatusCode::SERVICE_UNAVAILABLE {
             bail!("{url} returned {status}");
         }
-        response
-            .json()
-            .await
-            .with_context(|| format!("{url} did not return JSON"))
+        Ok(response)
     }
 
     fn url(&self, endpoint: &str, path: &[&str], query: &[(&str, &str)]) -> Result<Url> {
@@ -157,6 +177,44 @@ mod tests {
         assert!(error.ends_with(
             "returned 401 Unauthorized. The Actuator endpoints need authentication: start sprig-mcp with --username and --password, or --token."
         ));
+    }
+
+    #[tokio::test]
+    async fn posts_json_body() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/actuator/loggers/com.example"))
+            .and(wiremock::matchers::body_json(
+                json!({ "configuredLevel": "DEBUG" }),
+            ))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let actuator = Actuator::new(&format!("{}/actuator", server.uri()), Auth::None).unwrap();
+        actuator
+            .post(
+                "loggers",
+                &["com.example"],
+                &json!({ "configuredLevel": "DEBUG" }),
+            )
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn explains_csrf_when_a_change_is_rejected() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(403))
+            .mount(&server)
+            .await;
+        let actuator = Actuator::new(&format!("{}/actuator", server.uri()), Auth::None).unwrap();
+        let error = actuator
+            .post("loggers", &["com.example"], &json!({}))
+            .await
+            .unwrap_err();
+        assert!(format!("{error:#}").contains("POST requests need CSRF protection disabled"));
     }
 
     #[test]

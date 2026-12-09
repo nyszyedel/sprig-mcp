@@ -43,6 +43,14 @@ pub fn summarize(loggers: &Value, query: &str) -> String {
     lines.join("\n")
 }
 
+pub fn changed(name: &str, logger: &Value) -> String {
+    let effective = logger["effectiveLevel"].as_str().unwrap_or("?");
+    match logger["configuredLevel"].as_str() {
+        Some(level) => format!("{name} is now configured as {level}, effective {effective}."),
+        None => format!("{name} has no configured level now and inherits {effective}."),
+    }
+}
+
 fn configured(group: &Value) -> String {
     match group["configuredLevel"].as_str() {
         Some(level) => format!("configured {level}"),
@@ -85,6 +93,21 @@ mod tests {
             summarize(&loggers(), "web"),
             "group web: no level configured (members: org.springframework.web, org.springframework.http)\n\
              org.springframework.security.web: DEBUG (inherited)"
+        );
+    }
+
+    #[test]
+    fn confirms_a_changed_level() {
+        assert_eq!(
+            changed(
+                "com.example",
+                &json!({ "configuredLevel": "DEBUG", "effectiveLevel": "DEBUG" })
+            ),
+            "com.example is now configured as DEBUG, effective DEBUG."
+        );
+        assert_eq!(
+            changed("com.example", &json!({ "effectiveLevel": "INFO" })),
+            "com.example has no configured level now and inherits INFO."
         );
     }
 

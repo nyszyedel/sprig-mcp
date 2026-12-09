@@ -59,6 +59,10 @@ struct Args {
         conflicts_with = "username"
     )]
     token: Option<String>,
+
+    /// Allow tools that change the running application, currently set_log_level.
+    #[arg(long)]
+    allow_writes: bool,
 }
 
 impl Args {
@@ -101,8 +105,11 @@ fn named_url(value: &str) -> Result<(String, String), String> {
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let apps = Args::parse().apps()?;
-    let service = Sprig::new(apps).serve(stdio()).await?;
+    let args = Args::parse();
+    let allow_writes = args.allow_writes;
+    let service = Sprig::new(args.apps()?, allow_writes)
+        .serve(stdio())
+        .await?;
     service.waiting().await?;
     Ok(())
 }

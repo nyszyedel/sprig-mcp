@@ -63,6 +63,17 @@ The application needs the endpoints exposed, for example in `application.propert
 management.endpoints.web.exposure.include=health,mappings,beans,env,conditions,metrics,loggers,securityfilterchains
 ```
 
+If the Actuator endpoints are secured, pass credentials as environment variables, so they do not show up in the process list:
+
+```bash
+claude mcp add sprig -e SPRIG_USERNAME=admin -e SPRIG_PASSWORD=secret -- sprig-mcp --url https://staging.example.com/actuator
+```
+
+| Option | Environment variable | Use |
+|---|---|---|
+| `--username`, `--password` | `SPRIG_USERNAME`, `SPRIG_PASSWORD` | HTTP basic authentication |
+| `--token` | `SPRIG_TOKEN` | Bearer token, e.g. a JWT |
+
 Property values are masked by default. To let the agent see them:
 
 ```properties

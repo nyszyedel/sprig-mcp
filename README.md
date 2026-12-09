@@ -4,6 +4,8 @@ MCP server that lets AI agents inspect a running Spring Boot application through
 
 A single binary, no JVM or Node.js needed.
 
+![Claude Code uses sprig-mcp to find out why a normal user can delete an admin endpoint](demo/sprig.gif)
+
 ## Tools
 
 | Tool | Actuator endpoint | What it answers |

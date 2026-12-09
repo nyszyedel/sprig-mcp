@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "sprig": {
+      "command": "sprig-mcp",
+      "args": ["--url", "http://localhost:8080/actuator"]
+    }
+  }
+}

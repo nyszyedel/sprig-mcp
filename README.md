@@ -14,18 +14,41 @@ A single binary, no JVM or Node.js needed.
 | `config` | `/env` | Which value does a property have, where does it come from and what does it override? |
 | `conditions` | `/conditions` | Why is an auto-configuration or bean method active or not? |
 
-## Usage
+## Install
 
-Build it:
+macOS and Linux:
 
 ```bash
-cargo install --path .
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/nyszyedel/sprig-mcp/releases/latest/download/sprig-mcp-installer.sh | sh
 ```
+
+Windows:
+
+```powershell
+powershell -ExecutionPolicy Bypass -c "irm https://github.com/nyszyedel/sprig-mcp/releases/latest/download/sprig-mcp-installer.ps1 | iex"
+```
+
+Or download a binary from the [releases](https://github.com/nyszyedel/sprig-mcp/releases), or build it from source with `cargo install --git https://github.com/nyszyedel/sprig-mcp`.
+
+## Usage
 
 Add it to Claude Code:
 
 ```bash
 claude mcp add sprig -- sprig-mcp --url http://localhost:8080/actuator
+```
+
+Or to any other MCP client, for example Cursor's `mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "sprig": {
+      "command": "sprig-mcp",
+      "args": ["--url", "http://localhost:8080/actuator"]
+    }
+  }
+}
 ```
 
 The application needs the endpoints exposed, for example in `application.properties`:

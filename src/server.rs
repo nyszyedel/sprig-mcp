@@ -8,12 +8,18 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::{actuator::Actuator, mappings};
+use crate::{actuator::Actuator, beans, mappings};
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct MappingsRequest {
     /// Text that must appear in the HTTP method, path or handler, e.g. "/orders" or "OrderController". Without it, all mappings except Actuator's own are listed.
     filter: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct BeansRequest {
+    /// Part of the bean name or class name, e.g. "OrderService" or "DataSource".
+    query: String,
 }
 
 #[derive(Debug, Clone)]
@@ -49,6 +55,14 @@ impl Sprig {
             mappings::summarize(value, request.filter.as_deref())
         })
         .await
+    }
+
+    #[tool(
+        description = "Spring beans whose name or class contains the query, with their scope, the beans they depend on and the beans that use them."
+    )]
+    async fn beans(&self, Parameters(request): Parameters<BeansRequest>) -> Result<String, String> {
+        self.fetch("beans", |value| beans::summarize(value, &request.query))
+            .await
     }
 
     async fn fetch(

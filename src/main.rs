@@ -1,4 +1,5 @@
 mod actuator;
+mod beans;
 mod mappings;
 mod server;
 

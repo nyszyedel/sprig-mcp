@@ -10,6 +10,7 @@ A single binary, no JVM or Node.js needed.
 |---|---|---|
 | `health` | `/health` | Is the application up, which component is down? |
 | `mappings` | `/mappings` | Which HTTP endpoints exist and which controller method handles them? |
+| `beans` | `/beans` | Which beans match a name or class, what do they depend on and who uses them? |
 
 ## Usage
 
@@ -28,7 +29,7 @@ claude mcp add sprig -- sprig-mcp --url http://localhost:8080/actuator
 The application needs the endpoints exposed, for example in `application.properties`:
 
 ```properties
-management.endpoints.web.exposure.include=health,mappings
+management.endpoints.web.exposure.include=health,mappings,beans
 ```
 
 ## License

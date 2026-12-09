@@ -1,0 +1,16 @@
+[package]
+name = "sprig-mcp"
+version = "0.1.0"
+edition = "2024"
+description = "MCP server that lets AI agents inspect a running Spring Boot application"
+license = "Apache-2.0"
+repository = "https://github.com/nyszyedel/sprig-mcp"
+
+[dependencies]
+anyhow = "1.0.105"
+clap = { version = "4.6.10", features = ["derive"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
+rmcp = { version = "3.12.1", features = ["server", "transport-io", "macros"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "io-std"] }

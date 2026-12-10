@@ -2,6 +2,7 @@
 name = "sprig-mcp"
 version = "0.3.0"
 edition = "2024"
+rust-version = "1.85"
 description = "MCP server that lets AI agents inspect a running Spring Boot application"
 license = "Apache-2.0"
 repository = "https://github.com/nyszyedel/sprig-mcp"

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `set_log_level`, only available with `--allow-writes`
+
 ## 0.3.0
 
 - Homebrew tap: `brew install nyszyedel/tap/sprig-mcp`

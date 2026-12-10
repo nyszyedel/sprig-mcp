@@ -376,6 +376,20 @@ mod tests {
     use super::*;
     use crate::actuator::Auth;
 
+    #[test]
+    fn offers_write_tools_only_when_allowed() {
+        assert!(
+            !Sprig::new(apps(), false)
+                .tool_router
+                .has_route("set_log_level")
+        );
+        assert!(
+            Sprig::new(apps(), true)
+                .tool_router
+                .has_route("set_log_level")
+        );
+    }
+
     fn apps() -> Vec<App> {
         ["orders", "billing"]
             .iter()

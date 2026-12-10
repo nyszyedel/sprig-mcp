@@ -6,6 +6,8 @@ description = "MCP server that lets AI agents inspect a running Spring Boot appl
 license = "Apache-2.0"
 repository = "https://github.com/nyszyedel/sprig-mcp"
 homepage = "https://github.com/nyszyedel/sprig-mcp"
+keywords = ["mcp", "spring-boot", "actuator", "ai", "agent"]
+categories = ["command-line-utilities", "development-tools"]
 
 [dependencies]
 anyhow = "1.0.105"

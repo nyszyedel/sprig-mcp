@@ -26,6 +26,11 @@ A single binary, no JVM or Node.js needed.
 
 The two security tools need [spring-security-inspector](https://github.com/nyszyedel/spring-security-inspector) in the application.
 
+## Requirements
+
+- A Spring Boot application with `spring-boot-starter-actuator`
+- The endpoints the tools use exposed over HTTP, see below
+
 ## Install
 
 With Homebrew:

@@ -116,6 +116,10 @@ management.endpoint.env.show-values=always
 | `Spring Security rejected the change` | POST requests to Actuator need CSRF protection disabled |
 | `cannot reach` | The application is not running or `--url` points to the wrong port |
 
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md).
+
 ## License
 
 Apache-2.0

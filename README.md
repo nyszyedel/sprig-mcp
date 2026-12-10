@@ -1,5 +1,8 @@
 # sprig-mcp
 
+[![CI](https://github.com/nyszyedel/sprig-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/nyszyedel/sprig-mcp/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/nyszyedel/sprig-mcp)](https://github.com/nyszyedel/sprig-mcp/releases/latest)
+
 MCP server that lets AI agents inspect a running Spring Boot application through its Actuator endpoints.
 
 A single binary, no JVM or Node.js needed.

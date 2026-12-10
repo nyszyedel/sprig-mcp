@@ -1,0 +1,16 @@
+# Changelog
+
+## 0.3.0
+
+- Homebrew tap: `brew install nyszyedel/tap/sprig-mcp`
+- Several applications at once with `--app name=url`
+- Basic and bearer authentication for secured Actuator endpoints
+
+## 0.2.0
+
+- `security` and `simulate_request` tools for spring-security-inspector
+- `metrics` and `loggers` tools
+
+## 0.1.0
+
+- First release with `health`, `mappings`, `beans`, `config` and `conditions`

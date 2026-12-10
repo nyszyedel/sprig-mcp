@@ -113,3 +113,22 @@ async fn main() -> Result<()> {
     service.waiting().await?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_named_urls() {
+        assert_eq!(
+            named_url("orders=http://localhost:8080/actuator"),
+            Ok((
+                "orders".to_owned(),
+                "http://localhost:8080/actuator".to_owned()
+            ))
+        );
+        assert!(named_url("orders").is_err());
+        assert!(named_url("=http://localhost").is_err());
+        assert!(named_url("orders=").is_err());
+    }
+}

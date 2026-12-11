@@ -271,6 +271,13 @@ mod tests {
         assert!(error.to_string().ends_with("did not return JSON"));
     }
 
+    #[tokio::test]
+    async fn reports_an_unreachable_application() {
+        let actuator = Actuator::new("http://127.0.0.1:9/actuator", Auth::None).unwrap();
+        let error = actuator.get("health").await.unwrap_err();
+        assert!(error.to_string().starts_with("cannot reach"));
+    }
+
     #[test]
     fn does_not_reveal_secrets_in_debug_output() {
         let basic = Auth::Basic {

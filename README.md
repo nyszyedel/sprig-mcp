@@ -26,6 +26,10 @@ A single binary, no JVM or Node.js needed.
 
 The two security tools need [spring-security-inspector](https://github.com/nyszyedel/spring-security-inspector) in the application.
 
+## How it works
+
+sprig-mcp runs next to your MCP client and talks to the application only over its Actuator HTTP endpoints. It turns each JSON response into a short text summary, so the agent gets the relevant lines instead of thousands of beans or properties.
+
 ## Example questions
 
 - Why does `/api/orders` return 403 for a user with `ROLE_USER`?

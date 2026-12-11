@@ -295,6 +295,7 @@ mod tests {
             format!("{:?}", Auth::Bearer("abc".to_owned())),
             "Bearer(***)"
         );
+        assert_eq!(format!("{:?}", Auth::None), "None");
     }
 
     #[test]

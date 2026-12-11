@@ -26,6 +26,14 @@ A single binary, no JVM or Node.js needed.
 
 The two security tools need [spring-security-inspector](https://github.com/nyszyedel/spring-security-inspector) in the application.
 
+## Example questions
+
+- Why does `/api/orders` return 403 for a user with `ROLE_USER`?
+- Which bean implements `PaymentService` and where does it come from?
+- Why is `DataSourceAutoConfiguration` not active?
+- Which value does `spring.datasource.url` have and which file sets it?
+- How many requests did `/api/orders` get and how slow were they?
+
 ## Requirements
 
 - A Spring Boot application with `spring-boot-starter-actuator`

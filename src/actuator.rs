@@ -259,6 +259,18 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn rejects_responses_that_are_not_json() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(200).set_body_string("<html></html>"))
+            .mount(&server)
+            .await;
+        let actuator = Actuator::new(&format!("{}/actuator", server.uri()), Auth::None).unwrap();
+        let error = actuator.get("health").await.unwrap_err();
+        assert!(error.to_string().ends_with("did not return JSON"));
+    }
+
     #[test]
     fn does_not_reveal_secrets_in_debug_output() {
         let basic = Auth::Basic {

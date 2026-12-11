@@ -243,6 +243,22 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn reports_server_errors() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(500))
+            .mount(&server)
+            .await;
+        let actuator = Actuator::new(&format!("{}/actuator", server.uri()), Auth::None).unwrap();
+        let error = actuator.get("health").await.unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .ends_with("returned 500 Internal Server Error")
+        );
+    }
+
     #[test]
     fn does_not_reveal_secrets_in_debug_output() {
         let basic = Auth::Basic {

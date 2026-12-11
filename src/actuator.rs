@@ -279,6 +279,12 @@ mod tests {
     }
 
     #[test]
+    fn rejects_invalid_base_urls() {
+        let actuator = Actuator::new("localhost:8080", Auth::None).unwrap();
+        assert!(actuator.url("health", &[], &[]).is_err());
+    }
+
+    #[test]
     fn does_not_reveal_secrets_in_debug_output() {
         let basic = Auth::Basic {
             username: "admin".to_owned(),

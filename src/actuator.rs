@@ -231,6 +231,18 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn explains_how_to_expose_a_missing_endpoint() {
+        let server = MockServer::start().await;
+        let actuator = Actuator::new(&format!("{}/actuator", server.uri()), Auth::None).unwrap();
+        let error = actuator.get("beans").await.unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("management.endpoints.web.exposure.include")
+        );
+    }
+
     #[test]
     fn does_not_reveal_secrets_in_debug_output() {
         let basic = Auth::Basic {

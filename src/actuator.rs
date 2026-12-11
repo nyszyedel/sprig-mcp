@@ -217,6 +217,20 @@ mod tests {
         assert!(format!("{error:#}").contains("POST requests need CSRF protection disabled"));
     }
 
+    #[tokio::test]
+    async fn returns_the_body_of_a_service_unavailable_response() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(503).set_body_json(json!({ "status": "DOWN" })))
+            .mount(&server)
+            .await;
+        let actuator = Actuator::new(&format!("{}/actuator", server.uri()), Auth::None).unwrap();
+        assert_eq!(
+            actuator.get("health").await.unwrap(),
+            json!({ "status": "DOWN" })
+        );
+    }
+
     #[test]
     fn does_not_reveal_secrets_in_debug_output() {
         let basic = Auth::Basic {

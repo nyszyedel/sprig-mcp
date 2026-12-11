@@ -74,6 +74,19 @@ Or to any other MCP client, for example Cursor's `mcp.json`:
 }
 ```
 
+For VS Code, add it to `.vscode/mcp.json`:
+
+```json
+{
+  "servers": {
+    "sprig": {
+      "command": "sprig-mcp",
+      "args": ["--url", "http://localhost:8080/actuator"]
+    }
+  }
+}
+```
+
 For Claude Desktop, add the same entry to `claude_desktop_config.json` with the full path to the binary, e.g. `/opt/homebrew/bin/sprig-mcp`.
 
 To inspect several applications at once, for example the services of a microservice setup, name each one:

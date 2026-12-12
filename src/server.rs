@@ -8,7 +8,10 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::{actuator::Actuator, beans, conditions, config, loggers, mappings, metrics, security};
+use crate::{
+    actuator::Actuator, beans, conditions, config, loggers, mappings, metrics, scheduledtasks,
+    security,
+};
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct AppRequest {
@@ -79,6 +82,14 @@ pub struct SetLogLevelRequest {
     /// New level: TRACE, DEBUG, INFO, WARN, ERROR or OFF. Without it, the configured level is removed and the logger inherits its parent's level again.
     level: Option<String>,
     /// Name of the application to change. Only needed when several are configured, see the server instructions.
+    app: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ScheduledTasksRequest {
+    /// Part of the scheduled method, e.g. "ReportJob" or "cleanup". Without it, all scheduled tasks are listed.
+    query: Option<String>,
+    /// Name of the application to inspect. Only needed when several are configured, see the server instructions.
     app: Option<String>,
 }
 
@@ -281,6 +292,19 @@ impl Sprig {
     ) -> Result<String, String> {
         self.fetch(request.app.clone(), "loggers", |value| {
             loggers::summarize(value, &request.query)
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Scheduled methods (@Scheduled and other scheduled tasks) and when they run: cron expression, fixed delay, fixed rate or custom trigger."
+    )]
+    async fn scheduled_tasks(
+        &self,
+        Parameters(request): Parameters<ScheduledTasksRequest>,
+    ) -> Result<String, String> {
+        self.fetch(request.app.clone(), "scheduledtasks", |value| {
+            scheduledtasks::summarize(value, request.query.as_deref())
         })
         .await
     }

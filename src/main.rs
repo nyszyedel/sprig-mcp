@@ -5,6 +5,7 @@ mod config;
 mod loggers;
 mod mappings;
 mod metrics;
+mod scheduledtasks;
 mod security;
 mod server;
 

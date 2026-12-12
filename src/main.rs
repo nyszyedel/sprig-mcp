@@ -62,7 +62,7 @@ struct Args {
     )]
     token: Option<String>,
 
-    /// Allow tools that change the running application, currently set_log_level.
+    /// Allow tools that change the running application: set_log_level and evict_cache.
     #[arg(long)]
     allow_writes: bool,
 }

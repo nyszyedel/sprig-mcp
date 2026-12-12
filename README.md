@@ -143,7 +143,7 @@ management.endpoint.env.show-values=always
 |---|---|
 | `returned 404` | The endpoint is not in `management.endpoints.web.exposure.include` |
 | `returned 302` or `401` | The Actuator endpoints need authentication, start with `--username`/`--password` or `--token` |
-| `Spring Security rejected the change` | POST requests to Actuator need CSRF protection disabled |
+| `Spring Security rejected the change` | POST and DELETE requests to Actuator need CSRF protection disabled |
 | `cannot reach` | The application is not running or `--url` points to the wrong port |
 
 ## Changelog

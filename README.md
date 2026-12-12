@@ -22,6 +22,7 @@ A single binary, no JVM or Node.js needed.
 | `loggers` | `/loggers` | Which log level does a logger have and is it configured or inherited? |
 | `scheduled_tasks` | `/scheduledtasks` | When does a scheduled job run and did its last run fail? |
 | `http_exchanges` | `/httpexchanges` | Which recent requests failed or were slow? |
+| `migrations` | `/flyway`, `/liquibase` | Which schema version is the database on and which migrations are pending? |
 | `thread_dump` | `/threaddump` | Why does the application hang: which threads are deadlocked or wait for which lock? |
 | `caches` | `/caches` | Which caches exist and which cache manager and store do they use? |
 | `security` | `/securityfilterchains` | Which filter chains and authorization rules exist, which chains are never reached, which method security annotations are not checked? |
@@ -117,7 +118,7 @@ Every tool then takes an `app` parameter. Without it, the first application is u
 The application needs the endpoints exposed, for example in `application.properties`:
 
 ```properties
-management.endpoints.web.exposure.include=health,mappings,beans,env,conditions,metrics,loggers,scheduledtasks,caches,threaddump,httpexchanges,securityfilterchains
+management.endpoints.web.exposure.include=health,mappings,beans,env,conditions,metrics,loggers,scheduledtasks,caches,threaddump,httpexchanges,flyway,liquibase,securityfilterchains
 ```
 
 If the Actuator endpoints are secured, pass credentials as environment variables, so they do not show up in the process list:

@@ -9,6 +9,7 @@ mod metrics;
 mod scheduledtasks;
 mod security;
 mod server;
+mod threaddump;
 
 use anyhow::Result;
 use clap::Parser;

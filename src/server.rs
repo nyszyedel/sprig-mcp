@@ -10,7 +10,7 @@ use serde_json::Value;
 
 use crate::{
     actuator::Actuator, beans, caches, conditions, config, loggers, mappings, metrics,
-    scheduledtasks, security,
+    scheduledtasks, security, threaddump,
 };
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -339,6 +339,17 @@ impl Sprig {
             caches::summarize(value, request.query.as_deref())
         })
         .await
+    }
+
+    #[tool(
+        description = "Thread dump of the running application, for when it hangs or is slow: blocked and waiting threads grouped by the lock they wait for, the thread holding it and where in the code each thread waits."
+    )]
+    async fn thread_dump(
+        &self,
+        Parameters(request): Parameters<AppRequest>,
+    ) -> Result<String, String> {
+        self.fetch(request.app, "threaddump", threaddump::summarize)
+            .await
     }
 
     #[tool(

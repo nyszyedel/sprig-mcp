@@ -9,8 +9,8 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::{
-    actuator::Actuator, beans, conditions, config, loggers, mappings, metrics, scheduledtasks,
-    security,
+    actuator::Actuator, beans, caches, conditions, config, loggers, mappings, metrics,
+    scheduledtasks, security,
 };
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -88,6 +88,14 @@ pub struct SetLogLevelRequest {
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct ScheduledTasksRequest {
     /// Part of the scheduled method, e.g. "ReportJob" or "cleanup". Without it, all scheduled tasks are listed.
+    query: Option<String>,
+    /// Name of the application to inspect. Only needed when several are configured, see the server instructions.
+    app: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct CachesRequest {
+    /// Part of the cache name, e.g. "customers". Without it, all caches are listed.
     query: Option<String>,
     /// Name of the application to inspect. Only needed when several are configured, see the server instructions.
     app: Option<String>,
@@ -305,6 +313,19 @@ impl Sprig {
     ) -> Result<String, String> {
         self.fetch(request.app.clone(), "scheduledtasks", |value| {
             scheduledtasks::summarize(value, request.query.as_deref())
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Caches of the application grouped by cache manager, with the store behind each cache."
+    )]
+    async fn caches(
+        &self,
+        Parameters(request): Parameters<CachesRequest>,
+    ) -> Result<String, String> {
+        self.fetch(request.app.clone(), "caches", |value| {
+            caches::summarize(value, request.query.as_deref())
         })
         .await
     }

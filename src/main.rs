@@ -3,6 +3,7 @@ mod beans;
 mod caches;
 mod conditions;
 mod config;
+mod httpexchanges;
 mod loggers;
 mod mappings;
 mod metrics;

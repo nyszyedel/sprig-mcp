@@ -9,8 +9,8 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::{
-    actuator::Actuator, beans, caches, conditions, config, loggers, mappings, metrics,
-    scheduledtasks, security, threaddump,
+    actuator::Actuator, beans, caches, conditions, config, httpexchanges, loggers, mappings,
+    metrics, scheduledtasks, security, threaddump,
 };
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -108,6 +108,14 @@ pub struct EvictCacheRequest {
     /// Cache manager of the cache. Only needed when several cache managers have a cache with this name.
     cache_manager: Option<String>,
     /// Name of the application to change. Only needed when several are configured, see the server instructions.
+    app: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct HttpExchangesRequest {
+    /// Text that must appear in the request line, e.g. "/orders", "POST" or "-> 500". Without it, the latest requests are listed.
+    filter: Option<String>,
+    /// Name of the application to inspect. Only needed when several are configured, see the server instructions.
     app: Option<String>,
 }
 
@@ -342,6 +350,20 @@ impl Sprig {
     }
 
     #[tool(
+        description = "Recent HTTP requests the application handled, newest first: time, method, path, response status and duration, to find failing or slow calls. Needs an HttpExchangeRepository bean in the application."
+    )]
+    async fn http_exchanges(
+        &self,
+        Parameters(request): Parameters<HttpExchangesRequest>,
+    ) -> Result<String, String> {
+        self.fetch(request.app.clone(), "httpexchanges", |value| {
+            httpexchanges::summarize(value, request.filter.as_deref())
+        })
+        .await
+        .map_err(repository_hint)
+    }
+
+    #[tool(
         description = "Thread dump of the running application, for when it hangs or is slow: deadlocks, blocked and waiting threads grouped by the lock they wait for, the thread holding it and where in the code each thread waits."
     )]
     async fn thread_dump(
@@ -467,6 +489,16 @@ fn inspector_hint(error: String) -> String {
     if error.contains("404") {
         format!(
             "{error} The endpoint comes from spring-security-inspector, add it to the application: https://github.com/nyszyedel/spring-security-inspector"
+        )
+    } else {
+        error
+    }
+}
+
+fn repository_hint(error: String) -> String {
+    if error.contains("404") {
+        format!(
+            "{error} The endpoint only exists when the application has an HttpExchangeRepository bean, e.g. new InMemoryHttpExchangeRepository()."
         )
     } else {
         error

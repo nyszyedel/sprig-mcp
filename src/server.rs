@@ -568,6 +568,36 @@ mod tests {
             .collect()
     }
 
+    async fn sprig_for(server: &wiremock::MockServer) -> Sprig {
+        let url = format!("{}/actuator", server.uri());
+        let app = App {
+            name: "orders".to_owned(),
+            actuator: Actuator::new(&url, Auth::None).unwrap(),
+            url,
+        };
+        Sprig::new(vec![app], true)
+    }
+
+    #[tokio::test]
+    async fn falls_back_to_liquibase_when_flyway_is_missing() {
+        let server = wiremock::MockServer::start().await;
+        wiremock::Mock::given(wiremock::matchers::path("/actuator/liquibase"))
+            .respond_with(wiremock::ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "contexts": { "application": { "liquibaseBeans": { "liquibase": { "changeSets": [] } } } }
+            })))
+            .mount(&server)
+            .await;
+        let summary = sprig_for(&server)
+            .await
+            .migrations(Parameters(AppRequest { app: None }))
+            .await
+            .unwrap();
+        assert_eq!(
+            summary,
+            "Liquibase liquibase (application): 0 change sets applied"
+        );
+    }
+
     #[test]
     fn selects_the_first_app_by_default_and_others_by_name() {
         let apps = apps();

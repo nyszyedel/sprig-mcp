@@ -61,17 +61,31 @@ impl Actuator {
 
     pub async fn post(&self, endpoint: &str, path: &[&str], body: &Value) -> Result<()> {
         let url = self.url(endpoint, path, &[])?;
-        self.send(self.http.post(url.clone()).json(body), &url, endpoint)
+        self.change(self.http.post(url.clone()).json(body), &url, endpoint)
             .await
-            .map_err(|error| {
-                if error.to_string().contains("need authentication") {
-                    error.context(format!(
-                        "Spring Security rejected the change to {url}. Besides authentication, POST requests need CSRF protection disabled for the Actuator endpoints, e.g. csrf.ignoringRequestMatchers(EndpointRequest.toAnyEndpoint())"
-                    ))
-                } else {
-                    error
-                }
-            })?;
+    }
+
+    pub async fn delete(
+        &self,
+        endpoint: &str,
+        path: &[&str],
+        query: &[(&str, &str)],
+    ) -> Result<()> {
+        let url = self.url(endpoint, path, query)?;
+        self.change(self.http.delete(url.clone()), &url, endpoint)
+            .await
+    }
+
+    async fn change(&self, request: RequestBuilder, url: &Url, endpoint: &str) -> Result<()> {
+        self.send(request, url, endpoint).await.map_err(|error| {
+            if error.to_string().contains("need authentication") {
+                error.context(format!(
+                    "Spring Security rejected the change to {url}. Besides authentication, POST and DELETE requests need CSRF protection disabled for the Actuator endpoints, e.g. csrf.ignoringRequestMatchers(EndpointRequest.toAnyEndpoint())"
+                ))
+            } else {
+                error
+            }
+        })?;
         Ok(())
     }
 
@@ -203,6 +217,30 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn sends_delete_requests_with_query() {
+        let server = MockServer::start().await;
+        Mock::given(method("DELETE"))
+            .and(path("/actuator/caches/countries"))
+            .and(wiremock::matchers::query_param(
+                "cacheManager",
+                "cacheManager",
+            ))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let actuator = Actuator::new(&format!("{}/actuator", server.uri()), Auth::None).unwrap();
+        actuator
+            .delete(
+                "caches",
+                &["countries"],
+                &[("cacheManager", "cacheManager")],
+            )
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
     async fn explains_csrf_when_a_change_is_rejected() {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
@@ -214,7 +252,9 @@ mod tests {
             .post("loggers", &["com.example"], &json!({}))
             .await
             .unwrap_err();
-        assert!(format!("{error:#}").contains("POST requests need CSRF protection disabled"));
+        assert!(
+            format!("{error:#}").contains("POST and DELETE requests need CSRF protection disabled")
+        );
     }
 
     #[tokio::test]

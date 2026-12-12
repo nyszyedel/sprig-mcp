@@ -102,6 +102,16 @@ pub struct CachesRequest {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct EvictCacheRequest {
+    /// Exact name of the cache to clear, e.g. "customers".
+    cache: String,
+    /// Cache manager of the cache. Only needed when several cache managers have a cache with this name.
+    cache_manager: Option<String>,
+    /// Name of the application to change. Only needed when several are configured, see the server instructions.
+    app: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct ConfigRequest {
     /// Full property name or part of it, e.g. "server.port" or "datasource".
     query: String,
@@ -128,6 +138,7 @@ impl Sprig {
         let mut tool_router = Self::tool_router();
         if !allow_writes {
             tool_router.remove_route("set_log_level");
+            tool_router.remove_route("evict_cache");
         }
         Self { apps, tool_router }
     }
@@ -330,6 +341,45 @@ impl Sprig {
         .await
     }
 
+    #[tool(
+        description = "Removes all entries from one cache in the running application, e.g. to check whether a stale cache causes a wrong result."
+    )]
+    async fn evict_cache(
+        &self,
+        Parameters(request): Parameters<EvictCacheRequest>,
+    ) -> Result<String, String> {
+        let actuator = self.actuator(request.app.as_deref())?;
+        let all = actuator
+            .get("caches")
+            .await
+            .map_err(|error| format!("{error:#}"))?;
+        let managers = caches::managers_of(&all, &request.cache);
+        let manager = match (request.cache_manager.as_deref(), managers.as_slice()) {
+            (_, []) => return Err(format!("No cache is named '{}'.", request.cache)),
+            (Some(manager), _) if !managers.contains(&manager) => {
+                return Err(format!(
+                    "Cache manager '{manager}' has no cache '{}'. It is in: {}.",
+                    request.cache,
+                    managers.join(", ")
+                ));
+            }
+            (Some(manager), _) => manager,
+            (None, [manager]) => manager,
+            (None, _) => {
+                return Err(format!(
+                    "Several cache managers have a cache '{}': {}. Pass one as cache_manager.",
+                    request.cache,
+                    managers.join(", ")
+                ));
+            }
+        };
+        actuator
+            .delete("caches", &[&request.cache], &[("cacheManager", manager)])
+            .await
+            .map_err(|error| format!("{error:#}"))?;
+        Ok(format!("Cleared cache {} of {manager}.", request.cache))
+    }
+
     async fn fetch(
         &self,
         app: Option<String>,
@@ -423,16 +473,10 @@ mod tests {
 
     #[test]
     fn offers_write_tools_only_when_allowed() {
-        assert!(
-            !Sprig::new(apps(), false)
-                .tool_router
-                .has_route("set_log_level")
-        );
-        assert!(
-            Sprig::new(apps(), true)
-                .tool_router
-                .has_route("set_log_level")
-        );
+        for tool in ["set_log_level", "evict_cache"] {
+            assert!(!Sprig::new(apps(), false).tool_router.has_route(tool));
+            assert!(Sprig::new(apps(), true).tool_router.has_route(tool));
+        }
     }
 
     fn apps() -> Vec<App> {

@@ -30,6 +30,16 @@ pub fn summarize(caches: &Value, query: Option<&str>) -> String {
     lines.join("\n")
 }
 
+pub fn managers_of<'a>(caches: &'a Value, name: &str) -> Vec<&'a str> {
+    caches["cacheManagers"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(_, content)| content["caches"].get(name).is_some())
+        .map(|(manager, _)| manager.as_str())
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -77,6 +87,12 @@ mod tests {
             summarize(&caches(), Some("orders")),
             "No cache name contains 'orders'."
         );
+    }
+
+    #[test]
+    fn finds_the_cache_managers_of_a_cache() {
+        assert_eq!(managers_of(&caches(), "customers"), ["redisCacheManager"]);
+        assert!(managers_of(&caches(), "orders").is_empty());
     }
 
     #[test]

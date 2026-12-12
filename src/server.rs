@@ -598,6 +598,36 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn asks_for_the_cache_manager_of_an_ambiguous_cache() {
+        let server = wiremock::MockServer::start().await;
+        wiremock::Mock::given(wiremock::matchers::path("/actuator/caches"))
+            .respond_with(
+                wiremock::ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                    "cacheManagers": {
+                        "cacheManager": { "caches": { "customers": {} } },
+                        "redisCacheManager": { "caches": { "customers": {} } }
+                    }
+                })),
+            )
+            .mount(&server)
+            .await;
+        let request = EvictCacheRequest {
+            cache: "customers".to_owned(),
+            cache_manager: None,
+            app: None,
+        };
+        let error = sprig_for(&server)
+            .await
+            .evict_cache(Parameters(request))
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error,
+            "Several cache managers have a cache 'customers': cacheManager, redisCacheManager. Pass one as cache_manager."
+        );
+    }
+
     #[test]
     fn selects_the_first_app_by_default_and_others_by_name() {
         let apps = apps();

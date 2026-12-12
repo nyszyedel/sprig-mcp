@@ -3,19 +3,21 @@ use serde_json::Value;
 
 const LIMIT: usize = 30;
 
-pub fn summarize(exchanges: &Value, filter: Option<&str>) -> String {
+pub fn summarize(exchanges: &Value, filter: Option<&str>, failed_only: bool) -> String {
     let needle = filter.unwrap_or_default().to_lowercase();
     let lines: Vec<String> = exchanges["exchanges"]
         .as_array()
         .into_iter()
         .flatten()
+        .filter(|exchange| !failed_only || failed(exchange))
         .map(line)
         .filter(|line| line.to_lowercase().contains(&needle))
         .collect();
     if lines.is_empty() {
+        let failed = if failed_only { "failed " } else { "" };
         return match filter {
-            Some(filter) => format!("No recorded request contains '{filter}'."),
-            None => "No requests recorded yet.".to_owned(),
+            Some(filter) => format!("No recorded {failed}request contains '{filter}'."),
+            None => format!("No {failed}requests recorded."),
         };
     }
     let total = lines.len();
@@ -27,6 +29,12 @@ pub fn summarize(exchanges: &Value, filter: Option<&str>) -> String {
         ));
     }
     shown.join("\n")
+}
+
+fn failed(exchange: &Value) -> bool {
+    exchange["response"]["status"]
+        .as_u64()
+        .is_some_and(|status| status >= 400)
 }
 
 fn line(exchange: &Value) -> String {
@@ -89,7 +97,7 @@ mod tests {
     #[test]
     fn lists_method_path_status_and_duration() {
         assert_eq!(
-            summarize(&exchanges(), None),
+            summarize(&exchanges(), None, false),
             "2026-12-12T16:02:11Z GET /api/orders?page=2 -> 500 in 1204 ms\n\
              2026-12-12T16:01:58Z DELETE /api/customers/7 -> 204 in 18 ms"
         );
@@ -98,12 +106,24 @@ mod tests {
     #[test]
     fn filters_by_any_part_of_the_line() {
         assert_eq!(
-            summarize(&exchanges(), Some("delete")),
+            summarize(&exchanges(), Some("delete"), false),
             "2026-12-12T16:01:58Z DELETE /api/customers/7 -> 204 in 18 ms"
         );
         assert_eq!(
-            summarize(&exchanges(), Some("/api/invoices")),
+            summarize(&exchanges(), Some("/api/invoices"), false),
             "No recorded request contains '/api/invoices'."
+        );
+    }
+
+    #[test]
+    fn shows_only_failed_requests() {
+        assert_eq!(
+            summarize(&exchanges(), None, true),
+            "2026-12-12T16:02:11Z GET /api/orders?page=2 -> 500 in 1204 ms"
+        );
+        assert_eq!(
+            summarize(&exchanges(), Some("customers"), true),
+            "No recorded failed request contains 'customers'."
         );
     }
 

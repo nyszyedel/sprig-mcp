@@ -115,6 +115,8 @@ pub struct EvictCacheRequest {
 pub struct HttpExchangesRequest {
     /// Text that must appear in the request line, e.g. "/orders", "POST" or "-> 500". Without it, the latest requests are listed.
     filter: Option<String>,
+    /// Only requests that failed with a status of 400 or higher.
+    failed_only: Option<bool>,
     /// Name of the application to inspect. Only needed when several are configured, see the server instructions.
     app: Option<String>,
 }
@@ -357,7 +359,11 @@ impl Sprig {
         Parameters(request): Parameters<HttpExchangesRequest>,
     ) -> Result<String, String> {
         self.fetch(request.app.clone(), "httpexchanges", |value| {
-            httpexchanges::summarize(value, request.filter.as_deref())
+            httpexchanges::summarize(
+                value,
+                request.filter.as_deref(),
+                request.failed_only.unwrap_or_default(),
+            )
         })
         .await
         .map_err(repository_hint)

@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `set_log_level`, only available with `--allow-writes`
+- `scheduled_tasks` tool
 
 ## 0.3.0
 

@@ -20,6 +20,7 @@ A single binary, no JVM or Node.js needed.
 | `conditions` | `/conditions` | Why is an auto-configuration or bean method active or not? |
 | `metrics` | `/metrics` | Which metrics exist and what are their current values? |
 | `loggers` | `/loggers` | Which log level does a logger have and is it configured or inherited? |
+| `scheduled_tasks` | `/scheduledtasks` | When does a scheduled job run and did its last run fail? |
 | `security` | `/securityfilterchains` | Which filter chains and authorization rules exist, which chains are never reached, which method security annotations are not checked? |
 | `simulate_request` | `/securityfilterchains/{path}` | Which chain handles a request and is it granted for these roles? |
 | `set_log_level` | `POST /loggers/{name}` | Turn on DEBUG for a logger while investigating, only with `--allow-writes` |
@@ -112,7 +113,7 @@ Every tool then takes an `app` parameter. Without it, the first application is u
 The application needs the endpoints exposed, for example in `application.properties`:
 
 ```properties
-management.endpoints.web.exposure.include=health,mappings,beans,env,conditions,metrics,loggers,securityfilterchains
+management.endpoints.web.exposure.include=health,mappings,beans,env,conditions,metrics,loggers,scheduledtasks,securityfilterchains
 ```
 
 If the Actuator endpoints are secured, pass credentials as environment variables, so they do not show up in the process list:

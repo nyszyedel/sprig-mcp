@@ -4,6 +4,7 @@
 
 - `set_log_level`, only available with `--allow-writes`
 - `scheduled_tasks` tool
+- `caches` tool, and `evict_cache` with `--allow-writes`
 
 ## 0.3.0
 

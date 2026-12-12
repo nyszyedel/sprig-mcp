@@ -21,9 +21,11 @@ A single binary, no JVM or Node.js needed.
 | `metrics` | `/metrics` | Which metrics exist and what are their current values? |
 | `loggers` | `/loggers` | Which log level does a logger have and is it configured or inherited? |
 | `scheduled_tasks` | `/scheduledtasks` | When does a scheduled job run and did its last run fail? |
+| `caches` | `/caches` | Which caches exist and which cache manager and store do they use? |
 | `security` | `/securityfilterchains` | Which filter chains and authorization rules exist, which chains are never reached, which method security annotations are not checked? |
 | `simulate_request` | `/securityfilterchains/{path}` | Which chain handles a request and is it granted for these roles? |
 | `set_log_level` | `POST /loggers/{name}` | Turn on DEBUG for a logger while investigating, only with `--allow-writes` |
+| `evict_cache` | `DELETE /caches/{name}` | Clear a cache to rule out stale entries, only with `--allow-writes` |
 
 The two security tools need [spring-security-inspector](https://github.com/nyszyedel/spring-security-inspector) in the application.
 
@@ -113,7 +115,7 @@ Every tool then takes an `app` parameter. Without it, the first application is u
 The application needs the endpoints exposed, for example in `application.properties`:
 
 ```properties
-management.endpoints.web.exposure.include=health,mappings,beans,env,conditions,metrics,loggers,scheduledtasks,securityfilterchains
+management.endpoints.web.exposure.include=health,mappings,beans,env,conditions,metrics,loggers,scheduledtasks,caches,securityfilterchains
 ```
 
 If the Actuator endpoints are secured, pass credentials as environment variables, so they do not show up in the process list:
@@ -127,7 +129,7 @@ claude mcp add sprig -e SPRIG_USERNAME=admin -e SPRIG_PASSWORD=secret -- sprig-m
 | `--username`, `--password` | `SPRIG_USERNAME`, `SPRIG_PASSWORD` | HTTP basic authentication |
 | `--token` | `SPRIG_TOKEN` | Bearer token, e.g. a JWT |
 
-All tools only read, unless sprig-mcp is started with `--allow-writes`. That adds `set_log_level`, which changes log levels in the running application until it restarts. If the application uses Spring Security, the Actuator endpoints also need CSRF protection disabled for POST requests.
+All tools only read, unless sprig-mcp is started with `--allow-writes`. That adds `set_log_level`, which changes log levels in the running application until it restarts, and `evict_cache`, which clears a cache. If the application uses Spring Security, the Actuator endpoints also need CSRF protection disabled for POST and DELETE requests.
 
 Property values are masked by default. To let the agent see them:
 

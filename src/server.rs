@@ -10,7 +10,7 @@ use serde_json::Value;
 
 use crate::{
     actuator::Actuator, beans, caches, conditions, config, httpexchanges, loggers, mappings,
-    metrics, scheduledtasks, security, threaddump,
+    metrics, migrations, scheduledtasks, security, threaddump,
 };
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -367,6 +367,16 @@ impl Sprig {
         })
         .await
         .map_err(repository_hint)
+    }
+
+    #[tool(
+        description = "Database migrations managed by Flyway: the current schema version, applied and pending migrations."
+    )]
+    async fn migrations(
+        &self,
+        Parameters(request): Parameters<AppRequest>,
+    ) -> Result<String, String> {
+        self.fetch(request.app, "flyway", migrations::flyway).await
     }
 
     #[tool(

@@ -7,6 +7,7 @@ mod httpexchanges;
 mod loggers;
 mod mappings;
 mod metrics;
+mod migrations;
 mod scheduledtasks;
 mod security;
 mod server;

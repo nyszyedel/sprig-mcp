@@ -8,7 +8,14 @@ pub fn summarize(tasks: &Value, query: Option<&str>) -> String {
         if !target.to_lowercase().contains(&needle) {
             continue;
         }
-        lines.push(format!("{target}: {}", schedule(kind, task)));
+        let mut line = format!("{target}: {}", schedule(kind, task));
+        if let Some(time) = task["nextExecution"]["time"].as_str() {
+            line.push_str(&format!(", next run {time}"));
+        }
+        if let Some(last) = last_execution(&task["lastExecution"]) {
+            line.push_str(&format!(", {last}"));
+        }
+        lines.push(line);
     }
     if lines.is_empty() {
         return match query {
@@ -53,6 +60,19 @@ fn schedule(kind: &str, task: &Value) -> String {
     }
 }
 
+fn last_execution(last: &Value) -> Option<String> {
+    let status = last["status"].as_str()?;
+    let time = last["time"].as_str().unwrap_or("?");
+    let mut text = format!("last run {time} {status}");
+    if let Some(kind) = last["exception"]["type"].as_str() {
+        text.push_str(&format!(
+            " with {kind}: {}",
+            last["exception"]["message"].as_str().unwrap_or_default()
+        ));
+    }
+    Some(text)
+}
+
 fn millis(value: &Value) -> String {
     match value.as_u64() {
         Some(ms) if ms % 1000 == 0 => format!("{} s", ms / 1000),
@@ -71,12 +91,18 @@ mod tests {
         json!({
             "cron": [{
                 "runnable": { "target": "com.example.Reports.nightly" },
-                "expression": "0 0 2 * * *"
+                "expression": "0 0 2 * * *",
+                "nextExecution": { "time": "2026-12-13T01:00:00Z" }
             }],
             "fixedDelay": [{
                 "runnable": { "target": "com.example.Outbox.publish" },
                 "initialDelay": 0,
-                "interval": 500
+                "interval": 500,
+                "lastExecution": {
+                    "status": "ERROR",
+                    "time": "2026-12-12T16:59:59Z",
+                    "exception": { "type": "java.net.ConnectException", "message": "Connection refused" }
+                }
             }],
             "fixedRate": [{
                 "runnable": { "target": "com.example.Cache.refresh" },
@@ -94,8 +120,8 @@ mod tests {
     fn describes_every_kind_of_schedule() {
         assert_eq!(
             summarize(&tasks(), None),
-            "com.example.Reports.nightly: cron 0 0 2 * * *\n\
-             com.example.Outbox.publish: with a delay of 500 ms\n\
+            "com.example.Reports.nightly: cron 0 0 2 * * *, next run 2026-12-13T01:00:00Z\n\
+             com.example.Outbox.publish: with a delay of 500 ms, last run 2026-12-12T16:59:59Z ERROR with java.net.ConnectException: Connection refused\n\
              com.example.Cache.refresh: every 60 s after an initial delay of 10 s\n\
              com.example.Sync.run: custom trigger com.example.BusinessHoursTrigger@1f2e3d"
         );
@@ -105,7 +131,7 @@ mod tests {
     fn filters_by_target() {
         assert_eq!(
             summarize(&tasks(), Some("reports")),
-            "com.example.Reports.nightly: cron 0 0 2 * * *"
+            "com.example.Reports.nightly: cron 0 0 2 * * *, next run 2026-12-13T01:00:00Z"
         );
         assert_eq!(
             summarize(&tasks(), Some("billing")),

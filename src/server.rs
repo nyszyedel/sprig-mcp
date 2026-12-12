@@ -297,7 +297,7 @@ impl Sprig {
     }
 
     #[tool(
-        description = "Scheduled methods (@Scheduled and other scheduled tasks) and when they run: cron expression, fixed delay, fixed rate or custom trigger."
+        description = "Scheduled methods (@Scheduled and other scheduled tasks) and when they run: cron expression, fixed delay, fixed rate or custom trigger, the next run and whether the last run failed."
     )]
     async fn scheduled_tasks(
         &self,

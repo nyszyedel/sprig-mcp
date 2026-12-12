@@ -342,7 +342,7 @@ impl Sprig {
     }
 
     #[tool(
-        description = "Thread dump of the running application, for when it hangs or is slow: blocked and waiting threads grouped by the lock they wait for, the thread holding it and where in the code each thread waits."
+        description = "Thread dump of the running application, for when it hangs or is slow: deadlocks, blocked and waiting threads grouped by the lock they wait for, the thread holding it and where in the code each thread waits."
     )]
     async fn thread_dump(
         &self,

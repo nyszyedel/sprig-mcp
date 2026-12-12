@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde_json::Value;
 
@@ -7,6 +7,7 @@ const SHOWN_PER_LOCK: usize = 5;
 pub fn summarize(dump: &Value) -> String {
     let threads: Vec<&Value> = dump["threads"].as_array().into_iter().flatten().collect();
     let mut lines = vec![states(&threads)];
+    lines.extend(deadlocks(&threads));
     let mut by_lock: BTreeMap<String, Vec<&Value>> = BTreeMap::new();
     for thread in threads.iter().filter(|thread| stuck(thread)) {
         let lock = thread["lockName"].as_str().unwrap_or("no lock").to_owned();
@@ -36,6 +37,56 @@ pub fn summarize(dump: &Value) -> String {
         }
     }
     lines.join("\n")
+}
+
+fn deadlocks(threads: &[&Value]) -> Vec<String> {
+    let by_id: HashMap<i64, &Value> = threads
+        .iter()
+        .filter_map(|thread| Some((thread["threadId"].as_i64()?, *thread)))
+        .collect();
+    let owner = |id: i64| {
+        by_id
+            .get(&id)
+            .and_then(|thread| thread["lockOwnerId"].as_i64())
+            .filter(|owner| *owner >= 0)
+    };
+    let mut cycles: BTreeSet<Vec<i64>> = BTreeSet::new();
+    for &start in by_id.keys() {
+        let mut cycle = vec![start];
+        let mut current = start;
+        while let Some(next) = owner(current) {
+            if next == start {
+                let lowest = cycle.iter().min().copied().unwrap_or(start);
+                let first = cycle.iter().position(|id| *id == lowest);
+                cycle.rotate_left(first.unwrap_or_default());
+                cycles.insert(cycle);
+                break;
+            }
+            if cycle.contains(&next) {
+                break;
+            }
+            cycle.push(next);
+            current = next;
+        }
+    }
+    cycles
+        .iter()
+        .map(|cycle| {
+            let steps: Vec<String> = cycle
+                .iter()
+                .map(|id| {
+                    let thread = by_id[id];
+                    format!(
+                        "{} waits for {} held by {}",
+                        thread["threadName"].as_str().unwrap_or("?"),
+                        thread["lockName"].as_str().unwrap_or("a lock"),
+                        thread["lockOwnerName"].as_str().unwrap_or("?")
+                    )
+                })
+                .collect();
+            format!("DEADLOCK: {}", steps.join(", "))
+        })
+        .collect()
 }
 
 fn stuck(thread: &Value) -> bool {
@@ -135,6 +186,21 @@ mod tests {
              1 waiting for java.util.concurrent.locks.AbstractQueuedSynchronizer$ConditionObject@3c4d\n  \
              pool-1-thread-1 [WAITING] at com.example.OrderService.reserve(OrderService.java:42)"
         );
+    }
+
+    #[test]
+    fn points_out_deadlocks() {
+        let dump = json!({ "threads": [
+            thread("orders", 11, "BLOCKED", Some("java.lang.Object@aa"), Some((12, "payments"))),
+            thread("payments", 12, "BLOCKED", Some("java.lang.Object@bb"), Some((11, "orders"))),
+            thread("http-nio-8080-exec-1", 13, "BLOCKED", Some("java.lang.Object@bb"), Some((11, "orders"))),
+        ]});
+        let summary = summarize(&dump);
+        assert_eq!(
+            summary.lines().nth(1).unwrap(),
+            "DEADLOCK: orders waits for java.lang.Object@aa held by payments, payments waits for java.lang.Object@bb held by orders"
+        );
+        assert_eq!(summary.matches("DEADLOCK").count(), 1);
     }
 
     #[test]

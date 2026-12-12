@@ -370,13 +370,28 @@ impl Sprig {
     }
 
     #[tool(
-        description = "Database migrations managed by Flyway: the current schema version, applied and pending migrations."
+        description = "Database migrations managed by Flyway or Liquibase: the current schema version, applied and pending Flyway migrations or applied Liquibase change sets."
     )]
     async fn migrations(
         &self,
         Parameters(request): Parameters<AppRequest>,
     ) -> Result<String, String> {
-        self.fetch(request.app, "flyway", migrations::flyway).await
+        let flyway = self
+            .fetch(request.app.clone(), "flyway", migrations::flyway)
+            .await;
+        match flyway {
+            Err(error) if error.contains("404") => self
+                .fetch(request.app, "liquibase", migrations::liquibase)
+                .await
+                .map_err(|error| {
+                    if error.contains("404") {
+                        "Neither /flyway nor /liquibase is available. The application uses neither, or the endpoints are not exposed (management.endpoints.web.exposure.include).".to_owned()
+                    } else {
+                        error
+                    }
+                }),
+            result => result,
+        }
     }
 
     #[tool(

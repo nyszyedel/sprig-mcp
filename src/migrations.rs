@@ -44,6 +44,38 @@ pub fn flyway(report: &Value) -> String {
     lines.join("\n")
 }
 
+pub fn liquibase(report: &Value) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    for (context, beans) in contexts(report, "liquibaseBeans") {
+        for (bean, content) in beans {
+            let change_sets: Vec<&Value> = content["changeSets"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .collect();
+            lines.push(format!(
+                "Liquibase {bean} ({context}): {} change sets applied",
+                change_sets.len()
+            ));
+            lines.extend(latest(change_sets.iter().map(|change_set| {
+                format!(
+                    "  {}::{}::{}: {} {} on {}",
+                    change_set["changeLog"].as_str().unwrap_or("?"),
+                    change_set["id"].as_str().unwrap_or("?"),
+                    change_set["author"].as_str().unwrap_or("?"),
+                    change_set["description"].as_str().unwrap_or_default(),
+                    change_set["execType"].as_str().unwrap_or("?"),
+                    change_set["dateExecuted"].as_str().unwrap_or("?")
+                )
+            })));
+        }
+    }
+    if lines.is_empty() {
+        return "No Liquibase bean found.".to_owned();
+    }
+    lines.join("\n")
+}
+
 fn contexts<'a>(
     report: &'a Value,
     key: &'a str,
@@ -103,6 +135,25 @@ mod tests {
         let summary = flyway(&report);
         assert!(summary.starts_with("Flyway flyway (application): schema version 32, 0 pending\n  ... 2 older ones\n  3 step"));
         assert!(summary.ends_with("32 step: SUCCESS"));
+    }
+
+    #[test]
+    fn lists_applied_liquibase_change_sets() {
+        let report = json!({ "contexts": { "application": { "liquibaseBeans": { "liquibase": { "changeSets": [
+            {
+                "changeLog": "db/changelog/db.changelog-master.yaml",
+                "id": "1",
+                "author": "alice",
+                "description": "createTable tableName=customer",
+                "execType": "EXECUTED",
+                "dateExecuted": "2026-12-01T10:00:00.000Z"
+            }
+        ]}}}}});
+        assert_eq!(
+            liquibase(&report),
+            "Liquibase liquibase (application): 1 change sets applied\n  \
+             db/changelog/db.changelog-master.yaml::1::alice: createTable tableName=customer EXECUTED on 2026-12-01T10:00:00.000Z"
+        );
     }
 
     #[test]

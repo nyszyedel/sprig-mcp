@@ -14,9 +14,9 @@ mod server;
 mod settings;
 mod threaddump;
 
-use std::path::PathBuf;
+use std::{collections::HashSet, path::PathBuf};
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 use clap::Parser;
 use rmcp::{ServiceExt, transport::stdio};
 
@@ -89,6 +89,12 @@ impl Args {
         } else {
             self.app.clone()
         };
+        let mut names = HashSet::new();
+        for (name, _) in &targets {
+            if !names.insert(name.as_str()) {
+                bail!("application '{name}' is configured twice");
+            }
+        }
         let auth = self.auth();
         targets
             .into_iter()
@@ -147,6 +153,20 @@ mod tests {
         assert!(named_url("orders").is_err());
         assert!(named_url("=http://localhost").is_err());
         assert!(named_url("orders=").is_err());
+    }
+
+    #[test]
+    fn rejects_duplicate_application_names() {
+        let args = Args::try_parse_from([
+            "sprig-mcp",
+            "--app=orders=http://localhost:8080/actuator",
+            "--app=orders=http://localhost:8081/actuator",
+        ])
+        .unwrap();
+        assert_eq!(
+            args.apps().unwrap_err().to_string(),
+            "application 'orders' is configured twice"
+        );
     }
 
     #[test]

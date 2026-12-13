@@ -115,6 +115,26 @@ claude mcp add sprig -- sprig-mcp --app orders=http://localhost:8080/actuator --
 
 Every tool then takes an `app` parameter. Without it, the first application is used.
 
+For more than a few applications, or when they need different credentials, list them in a TOML file instead, see [`sprig.example.toml`](sprig.example.toml):
+
+```toml
+[[app]]
+name = "orders"
+url = "http://localhost:8080/actuator"
+
+[[app]]
+name = "billing"
+url = "https://staging.example.com/billing/actuator"
+username = "admin"
+password_env = "BILLING_PASSWORD"
+```
+
+```bash
+claude mcp add sprig -- sprig-mcp --config /path/to/sprig.toml
+```
+
+Each application can have `username` and `password`, or `token`. Write `password_env` or `token_env` instead to read the secret from an environment variable, so the file can be shared. Applications without credentials use the ones given on the command line. `--config` replaces `--app` and `--url`, and can also be set with `SPRIG_CONFIG`.
+
 The application needs the endpoints exposed, for example in `application.properties`:
 
 ```properties
@@ -131,6 +151,7 @@ claude mcp add sprig -e SPRIG_USERNAME=admin -e SPRIG_PASSWORD=secret -- sprig-m
 |---|---|---|
 | `--username`, `--password` | `SPRIG_USERNAME`, `SPRIG_PASSWORD` | HTTP basic authentication |
 | `--token` | `SPRIG_TOKEN` | Bearer token, e.g. a JWT |
+| `--config` | `SPRIG_CONFIG` | TOML file with the applications and their credentials |
 
 All tools only read, unless sprig-mcp is started with `--allow-writes`. That adds `set_log_level`, which changes log levels in the running application until it restarts, and `evict_cache`, which clears a cache. If the application uses Spring Security, the Actuator endpoints also need CSRF protection disabled for POST and DELETE requests.
 

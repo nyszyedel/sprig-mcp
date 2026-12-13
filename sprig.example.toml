@@ -1,0 +1,16 @@
+# Applications for sprig-mcp --config sprig.toml
+
+[[app]]
+name = "orders"
+url = "http://localhost:8080/actuator"
+
+[[app]]
+name = "billing"
+url = "https://staging.example.com/billing/actuator"
+username = "admin"
+password_env = "BILLING_PASSWORD"
+
+[[app]]
+name = "gateway"
+url = "https://staging.example.com/gateway/actuator"
+token_env = "GATEWAY_TOKEN"

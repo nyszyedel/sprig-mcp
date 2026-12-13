@@ -195,6 +195,13 @@ mod tests {
     }
 
     #[test]
+    fn reads_the_example_file() {
+        let apps = read(Path::new("sprig.example.toml")).unwrap();
+        let names: Vec<&str> = apps.iter().map(|app| app.name.as_str()).collect();
+        assert_eq!(names, ["orders", "billing", "gateway"]);
+    }
+
+    #[test]
     fn needs_at_least_one_application() {
         assert_eq!(parse("").unwrap_err().to_string(), "no [[app]] entries");
     }

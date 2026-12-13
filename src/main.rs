@@ -42,7 +42,7 @@ struct Args {
     app: Vec<(String, String)>,
 
     /// TOML file that lists the applications to inspect, see the README.
-    #[arg(long)]
+    #[arg(long, env = "SPRIG_CONFIG")]
     config: Option<PathBuf>,
 
     /// User name for HTTP basic authentication.

@@ -69,6 +69,15 @@ mod tests {
     }
 
     #[test]
+    fn names_the_file_that_cannot_be_read() {
+        let error = read(Path::new("does-not-exist/sprig.toml")).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "could not read config file does-not-exist/sprig.toml"
+        );
+    }
+
+    #[test]
     fn needs_name_and_url() {
         let error = parse("[[app]]\nname = \"orders\"").unwrap_err();
         assert!(error.to_string().contains("missing field `url`"), "{error}");

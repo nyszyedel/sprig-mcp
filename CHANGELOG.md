@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 - `set_log_level`, only available with `--allow-writes`
 - `scheduled_tasks` tool

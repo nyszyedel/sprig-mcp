@@ -1,4 +1,4 @@
-use std::{fs, path::Path};
+use std::{env, fs, path::Path};
 
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
@@ -20,19 +20,29 @@ pub struct AppEntry {
     #[serde(default)]
     password: Option<String>,
     #[serde(default)]
+    password_env: Option<String>,
+    #[serde(default)]
     token: Option<String>,
+    #[serde(default)]
+    token_env: Option<String>,
 }
 
 impl AppEntry {
     /// Credentials of this application, or `None` to use the ones given on the command line.
     pub fn auth(&self) -> Result<Option<Auth>> {
-        match (&self.username, &self.password, &self.token) {
+        self.auth_from(|name| env::var(name).ok())
+    }
+
+    fn auth_from(&self, lookup: impl Fn(&str) -> Option<String>) -> Result<Option<Auth>> {
+        let password = self.secret("password", &self.password, &self.password_env, &lookup)?;
+        let token = self.secret("token", &self.token, &self.token_env, &lookup)?;
+        match (&self.username, password, token) {
             (None, None, None) => Ok(None),
             (Some(username), Some(password), None) => Ok(Some(Auth::Basic {
                 username: username.clone(),
-                password: password.clone(),
+                password,
             })),
-            (None, None, Some(token)) => Ok(Some(Auth::Bearer(token.clone()))),
+            (None, None, Some(token)) => Ok(Some(Auth::Bearer(token))),
             (_, _, Some(_)) => bail!(
                 "application '{}' has both a token and a user name",
                 self.name
@@ -41,6 +51,30 @@ impl AppEntry {
                 "application '{}' needs both username and password",
                 self.name
             ),
+        }
+    }
+
+    fn secret(
+        &self,
+        field: &str,
+        value: &Option<String>,
+        variable: &Option<String>,
+        lookup: impl Fn(&str) -> Option<String>,
+    ) -> Result<Option<String>> {
+        match (value, variable) {
+            (Some(_), Some(_)) => bail!(
+                "application '{}' has both {field} and {field}_env",
+                self.name
+            ),
+            (Some(value), None) => Ok(Some(value.clone())),
+            (None, Some(variable)) => match lookup(variable) {
+                Some(value) => Ok(Some(value)),
+                None => bail!(
+                    "environment variable {variable} for the {field} of application '{}' is not set",
+                    self.name
+                ),
+            },
+            (None, None) => Ok(None),
         }
     }
 }
@@ -136,6 +170,29 @@ mod tests {
     }
 
     #[test]
+    fn reads_secrets_from_environment_variables() {
+        let mut app = entry("orders", "http://localhost:8080/actuator");
+        app.username = Some("admin".to_owned());
+        app.password_env = Some("ORDERS_PASSWORD".to_owned());
+        let lookup = |name: &str| (name == "ORDERS_PASSWORD").then(|| "secret".to_owned());
+
+        let auth = app.auth_from(lookup).unwrap();
+        assert_eq!(format!("{auth:?}"), "Some(Basic(admin, ***))");
+
+        app.password_env = Some("MISSING".to_owned());
+        assert_eq!(
+            app.auth_from(lookup).unwrap_err().to_string(),
+            "environment variable MISSING for the password of application 'orders' is not set"
+        );
+
+        app.password = Some("secret".to_owned());
+        assert_eq!(
+            app.auth_from(lookup).unwrap_err().to_string(),
+            "application 'orders' has both password and password_env"
+        );
+    }
+
+    #[test]
     fn needs_at_least_one_application() {
         assert_eq!(parse("").unwrap_err().to_string(), "no [[app]] entries");
     }
@@ -161,7 +218,9 @@ mod tests {
             url: url.to_owned(),
             username: None,
             password: None,
+            password_env: None,
             token: None,
+            token_env: None,
         }
     }
 }

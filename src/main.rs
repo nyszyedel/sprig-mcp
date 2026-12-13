@@ -11,7 +11,10 @@ mod migrations;
 mod scheduledtasks;
 mod security;
 mod server;
+mod settings;
 mod threaddump;
+
+use std::path::PathBuf;
 
 use anyhow::Result;
 use clap::Parser;
@@ -30,13 +33,17 @@ struct Args {
     #[arg(
         long,
         default_value = "http://localhost:8080/actuator",
-        conflicts_with = "app"
+        conflicts_with_all = ["app", "config"]
     )]
     url: String,
 
     /// Application to inspect as name=url, repeatable to inspect several, e.g. --app orders=http://localhost:8080/actuator.
-    #[arg(long, value_parser = named_url)]
+    #[arg(long, value_parser = named_url, conflicts_with = "config")]
     app: Vec<(String, String)>,
+
+    /// TOML file that lists the applications to inspect, see the README.
+    #[arg(long)]
+    config: Option<PathBuf>,
 
     /// User name for HTTP basic authentication.
     #[arg(
@@ -72,7 +79,12 @@ struct Args {
 
 impl Args {
     fn apps(self) -> Result<Vec<App>> {
-        let targets = if self.app.is_empty() {
+        let targets = if let Some(path) = &self.config {
+            settings::read(path)?
+                .into_iter()
+                .map(|entry| (entry.name, entry.url))
+                .collect()
+        } else if self.app.is_empty() {
             vec![("app".to_owned(), self.url.clone())]
         } else {
             self.app.clone()

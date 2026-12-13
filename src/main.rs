@@ -177,6 +177,47 @@ mod tests {
     }
 
     #[test]
+    fn builds_applications_from_config_file() {
+        let path = std::env::temp_dir().join(format!("sprig-{}.toml", std::process::id()));
+        std::fs::write(
+            &path,
+            r#"
+            [[app]]
+            name = "orders"
+            url = "http://localhost:8080/actuator"
+
+            [[app]]
+            name = "billing"
+            url = "http://localhost:8081/actuator/"
+            token = "abc"
+            "#,
+        )
+        .unwrap();
+        let args = Args::try_parse_from(["sprig-mcp", "--config", path.to_str().unwrap()]).unwrap();
+
+        let apps = args.apps();
+        std::fs::remove_file(&path).unwrap();
+        let names: Vec<(String, String)> = apps
+            .unwrap()
+            .into_iter()
+            .map(|app| (app.name, app.url))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                (
+                    "orders".to_owned(),
+                    "http://localhost:8080/actuator".to_owned()
+                ),
+                (
+                    "billing".to_owned(),
+                    "http://localhost:8081/actuator/".to_owned()
+                ),
+            ]
+        );
+    }
+
+    #[test]
     fn config_file_replaces_app_and_url() {
         for flag in [
             "--app=orders=http://localhost:8080/actuator",

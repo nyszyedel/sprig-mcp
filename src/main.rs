@@ -148,4 +148,16 @@ mod tests {
         assert!(named_url("=http://localhost").is_err());
         assert!(named_url("orders=").is_err());
     }
+
+    #[test]
+    fn config_file_replaces_app_and_url() {
+        for flag in [
+            "--app=orders=http://localhost:8080/actuator",
+            "--url=http://localhost:8080/actuator",
+        ] {
+            let error =
+                Args::try_parse_from(["sprig-mcp", "--config=sprig.toml", flag]).unwrap_err();
+            assert_eq!(error.kind(), clap::error::ErrorKind::ArgumentConflict);
+        }
+    }
 }

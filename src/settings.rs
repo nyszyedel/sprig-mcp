@@ -3,6 +3,8 @@ use std::{fs, path::Path};
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 
+use crate::actuator::Auth;
+
 #[derive(Debug, Deserialize)]
 struct ConfigFile {
     #[serde(rename = "app", default)]
@@ -13,6 +15,34 @@ struct ConfigFile {
 pub struct AppEntry {
     pub name: String,
     pub url: String,
+    #[serde(default)]
+    username: Option<String>,
+    #[serde(default)]
+    password: Option<String>,
+    #[serde(default)]
+    token: Option<String>,
+}
+
+impl AppEntry {
+    /// Credentials of this application, or `None` to use the ones given on the command line.
+    pub fn auth(&self) -> Result<Option<Auth>> {
+        match (&self.username, &self.password, &self.token) {
+            (None, None, None) => Ok(None),
+            (Some(username), Some(password), None) => Ok(Some(Auth::Basic {
+                username: username.clone(),
+                password: password.clone(),
+            })),
+            (None, None, Some(token)) => Ok(Some(Auth::Bearer(token.clone()))),
+            (_, _, Some(_)) => bail!(
+                "application '{}' has both a token and a user name",
+                self.name
+            ),
+            _ => bail!(
+                "application '{}' needs both username and password",
+                self.name
+            ),
+        }
+    }
 }
 
 pub fn read(path: &Path) -> Result<Vec<AppEntry>> {
@@ -51,15 +81,57 @@ mod tests {
         assert_eq!(
             apps,
             vec![
-                AppEntry {
-                    name: "orders".to_owned(),
-                    url: "http://localhost:8080/actuator".to_owned(),
-                },
-                AppEntry {
-                    name: "billing".to_owned(),
-                    url: "http://localhost:8081/actuator".to_owned(),
-                },
+                entry("orders", "http://localhost:8080/actuator"),
+                entry("billing", "http://localhost:8081/actuator"),
             ]
+        );
+    }
+
+    #[test]
+    fn reads_credentials_per_application() {
+        let apps = parse(
+            r#"
+            [[app]]
+            name = "orders"
+            url = "http://localhost:8080/actuator"
+            username = "admin"
+            password = "secret"
+
+            [[app]]
+            name = "billing"
+            url = "http://localhost:8081/actuator"
+            token = "abc.def.ghi"
+
+            [[app]]
+            name = "local"
+            url = "http://localhost:8082/actuator"
+            "#,
+        )
+        .unwrap();
+
+        let auths: Vec<String> = apps
+            .iter()
+            .map(|app| format!("{:?}", app.auth().unwrap()))
+            .collect();
+        assert_eq!(
+            auths,
+            ["Some(Basic(admin, ***))", "Some(Bearer(***))", "None"]
+        );
+    }
+
+    #[test]
+    fn rejects_incomplete_credentials() {
+        let mut app = entry("orders", "http://localhost:8080/actuator");
+        app.username = Some("admin".to_owned());
+        assert_eq!(
+            app.auth().unwrap_err().to_string(),
+            "application 'orders' needs both username and password"
+        );
+
+        app.token = Some("abc".to_owned());
+        assert_eq!(
+            app.auth().unwrap_err().to_string(),
+            "application 'orders' has both a token and a user name"
         );
     }
 
@@ -81,5 +153,15 @@ mod tests {
     fn needs_name_and_url() {
         let error = parse("[[app]]\nname = \"orders\"").unwrap_err();
         assert!(error.to_string().contains("missing field `url`"), "{error}");
+    }
+
+    fn entry(name: &str, url: &str) -> AppEntry {
+        AppEntry {
+            name: name.to_owned(),
+            url: url.to_owned(),
+            username: None,
+            password: None,
+            token: None,
+        }
     }
 }

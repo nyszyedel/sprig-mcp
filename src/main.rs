@@ -79,29 +79,36 @@ struct Args {
 
 impl Args {
     fn apps(self) -> Result<Vec<App>> {
-        let targets = if let Some(path) = &self.config {
+        let targets: Vec<(String, String, Option<Auth>)> = if let Some(path) = &self.config {
             settings::read(path)?
                 .into_iter()
-                .map(|entry| (entry.name, entry.url))
-                .collect()
+                .map(|entry| {
+                    let auth = entry.auth()?;
+                    Ok((entry.name, entry.url, auth))
+                })
+                .collect::<Result<_>>()?
         } else if self.app.is_empty() {
-            vec![("app".to_owned(), self.url.clone())]
+            vec![("app".to_owned(), self.url.clone(), None)]
         } else {
-            self.app.clone()
+            self.app
+                .iter()
+                .map(|(name, url)| (name.clone(), url.clone(), None))
+                .collect()
         };
         let mut names = HashSet::new();
-        for (name, _) in &targets {
+        for (name, _, _) in &targets {
             if !names.insert(name.as_str()) {
                 bail!("application '{name}' is configured twice");
             }
         }
-        let auth = self.auth();
+        let default_auth = self.auth();
         targets
             .into_iter()
-            .map(|(name, url)| {
+            .map(|(name, url, auth)| {
+                let auth = auth.unwrap_or_else(|| default_auth.clone());
                 Ok(App {
                     name,
-                    actuator: Actuator::new(&url, auth.clone())?,
+                    actuator: Actuator::new(&url, auth)?,
                     url,
                 })
             })

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `--config sprig.toml` to list applications with their own credentials
+- Applications configured twice are rejected
+
 ## 0.4.0
 
 - `set_log_level`, only available with `--allow-writes`

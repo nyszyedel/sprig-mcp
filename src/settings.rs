@@ -6,12 +6,14 @@ use serde::Deserialize;
 use crate::actuator::Auth;
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ConfigFile {
     #[serde(rename = "app", default)]
     apps: Vec<AppEntry>,
 }
 
 #[derive(Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AppEntry {
     pub name: String,
     pub url: String,
@@ -203,6 +205,23 @@ mod tests {
         assert_eq!(
             error.to_string(),
             "could not read config file does-not-exist/sprig.toml"
+        );
+    }
+
+    #[test]
+    fn rejects_unknown_keys() {
+        let error = parse(
+            r#"
+            [[app]]
+            name = "orders"
+            url = "http://localhost:8080/actuator"
+            usrname = "admin"
+            "#,
+        )
+        .unwrap_err();
+        assert!(
+            error.to_string().contains("unknown field `usrname`"),
+            "{error}"
         );
     }
 

@@ -7,6 +7,11 @@ on:
     paths: [Cargo.lock]
   workflow_dispatch:
 
+permissions:
+  contents: read
+  checks: write
+  issues: write
+
 jobs:
   audit:
     runs-on: ubuntu-latest

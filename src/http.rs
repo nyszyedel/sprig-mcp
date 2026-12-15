@@ -28,9 +28,9 @@ pub async fn serve(
         "sprig-mcp listening on http://{}/mcp",
         listener.local_addr()?
     );
-    if !addr.ip().is_loopback() {
+    if token.is_none() && !addr.ip().is_loopback() {
         eprintln!(
-            "warning: the MCP endpoint has no authentication, anyone who can reach port {} can use the tools",
+            "warning: anyone who can reach port {} can use the tools, set --http-token to require a token",
             addr.port()
         );
     }

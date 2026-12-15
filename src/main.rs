@@ -3,6 +3,7 @@ mod beans;
 mod caches;
 mod conditions;
 mod config;
+mod http;
 mod httpexchanges;
 mod loggers;
 mod mappings;
@@ -14,7 +15,7 @@ mod server;
 mod settings;
 mod threaddump;
 
-use std::{collections::HashSet, path::PathBuf};
+use std::{collections::HashSet, net::SocketAddr, path::PathBuf};
 
 use anyhow::{Result, bail};
 use clap::Parser;
@@ -75,6 +76,10 @@ struct Args {
     /// Allow tools that change the running application: set_log_level and evict_cache.
     #[arg(long)]
     allow_writes: bool,
+
+    /// Serve MCP over streamable HTTP on this address instead of stdio, e.g. 127.0.0.1:3000. Clients connect to /mcp.
+    #[arg(long)]
+    http: Option<SocketAddr>,
 }
 
 impl Args {
@@ -137,11 +142,15 @@ fn named_url(value: &str) -> Result<(String, String), String> {
 async fn main() -> Result<()> {
     let args = Args::parse();
     let allow_writes = args.allow_writes;
-    let service = Sprig::new(args.apps()?, allow_writes)
-        .serve(stdio())
-        .await?;
-    service.waiting().await?;
-    Ok(())
+    let http = args.http;
+    let sprig = Sprig::new(args.apps()?, allow_writes);
+    match http {
+        Some(addr) => http::serve(sprig, addr).await,
+        None => {
+            sprig.serve(stdio()).await?.waiting().await?;
+            Ok(())
+        }
+    }
 }
 
 #[cfg(test)]

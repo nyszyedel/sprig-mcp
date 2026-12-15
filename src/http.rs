@@ -11,13 +11,40 @@ use crate::server::Sprig;
 
 pub async fn serve(sprig: Sprig, addr: SocketAddr, allowed_hosts: Vec<String>) -> Result<()> {
     let listener = TcpListener::bind(addr).await?;
-    axum::serve(listener, router(sprig, allowed_hosts)).await?;
+    let config = config(allowed_hosts);
+    let sessions = config.cancellation_token.clone();
+    axum::serve(listener, router(sprig, config))
+        .with_graceful_shutdown(async move {
+            shutdown_signal().await;
+            sessions.cancel();
+        })
+        .await?;
     Ok(())
 }
 
-fn router(sprig: Sprig, allowed_hosts: Vec<String>) -> Router {
+async fn shutdown_signal() {
+    let ctrl_c = tokio::signal::ctrl_c();
+    #[cfg(unix)]
+    {
+        let mut terminate =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+                .expect("SIGTERM handler");
+        tokio::select! {
+            _ = ctrl_c => {}
+            _ = terminate.recv() => {}
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = ctrl_c.await;
+}
+
+fn config(allowed_hosts: Vec<String>) -> StreamableHttpServerConfig {
     let mut config = StreamableHttpServerConfig::default();
     config.allowed_hosts.extend(allowed_hosts);
+    config
+}
+
+fn router(sprig: Sprig, config: StreamableHttpServerConfig) -> Router {
     let service = StreamableHttpService::new(
         move || Ok(sprig.clone()),
         Arc::new(LocalSessionManager::default()),
@@ -49,7 +76,7 @@ mod tests {
         };
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        let router = router(Sprig::new(vec![app], false), allowed_hosts);
+        let router = router(Sprig::new(vec![app], false), config(allowed_hosts));
         tokio::spawn(async move { axum::serve(listener, router).await });
         format!("http://{addr}/mcp")
     }

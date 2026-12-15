@@ -7,6 +7,7 @@ use axum::{
     http::{StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
+    routing::get,
 };
 use rmcp::transport::streamable_http_server::{
     StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
@@ -74,13 +75,14 @@ fn router(sprig: Sprig, config: StreamableHttpServerConfig, token: Option<String
         config,
     );
     let router = Router::new().route_service("/mcp", service);
-    match token {
+    let router = match token {
         Some(token) => router.route_layer(middleware::from_fn_with_state(
             Arc::<str>::from(token),
             require_token,
         )),
         None => router,
-    }
+    };
+    router.route("/healthz", get(|| async { "ok" }))
 }
 
 async fn require_token(State(token): State<Arc<str>>, request: Request, next: Next) -> Response {
@@ -221,5 +223,12 @@ mod tests {
             let status = request.send().await.unwrap().status();
             assert_eq!(status.as_u16(), expected, "{authorization:?}");
         }
+    }
+
+    #[tokio::test]
+    async fn answers_health_checks_without_the_token() {
+        let url = start_with(vec![], Some("secret".to_owned())).await;
+        let response = reqwest::get(url.replace("/mcp", "/healthz")).await.unwrap();
+        assert_eq!(response.text().await.unwrap(), "ok");
     }
 }

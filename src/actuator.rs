@@ -382,4 +382,35 @@ mod tests {
             "http://localhost:8080/actuator/securityfilterchains/api/orders/a%20b?roles=USER%2CADMIN"
         );
     }
+
+    async fn tail_of(response: ResponseTemplate) -> String {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/actuator/logfile"))
+            .and(header("range", "bytes=-20"))
+            .respond_with(response)
+            .mount(&server)
+            .await;
+        Actuator::new(&format!("{}/actuator", server.uri()), Auth::None)
+            .unwrap()
+            .tail("logfile", 20)
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn drops_the_cut_first_line_of_a_tail() {
+        let part = |range: &str| {
+            ResponseTemplate::new(206)
+                .insert_header("content-range", range)
+                .set_body_string("rst\nsecond\nthird\n")
+        };
+        assert_eq!(tail_of(part("bytes 80-97/98")).await, "second\nthird\n");
+        assert_eq!(tail_of(part("bytes 0-17/18")).await, "rst\nsecond\nthird\n");
+    }
+
+    #[tokio::test]
+    async fn treats_an_unsatisfiable_range_as_an_empty_file() {
+        assert_eq!(tail_of(ResponseTemplate::new(416)).await, "");
+    }
 }

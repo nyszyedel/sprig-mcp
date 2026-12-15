@@ -415,7 +415,7 @@ impl Sprig {
             .tail("logfile", LOG_BYTES)
             .await
             .map(|log| logfile::summarize(&log, request.filter.as_deref(), request.lines))
-            .map_err(|error| format!("{error:#}"))
+            .map_err(|error| logfile_hint(format!("{error:#}")))
     }
 
     #[tool(
@@ -562,6 +562,16 @@ fn repository_hint(error: String) -> String {
     }
 }
 
+fn logfile_hint(error: String) -> String {
+    if error.contains("404") {
+        format!(
+            "{error} The endpoint only exists when the application writes a log file, set logging.file.name or logging.file.path."
+        )
+    } else {
+        error
+    }
+}
+
 fn pretty(value: &Value) -> String {
     serde_json::to_string_pretty(value).unwrap_or_else(|_| value.to_string())
 }
@@ -676,5 +686,21 @@ mod tests {
             instructions(&apps),
             "Inspects these running Spring Boot applications through their Actuator endpoints: orders (http://localhost:8080/actuator), billing (http://localhost:8081/actuator). Pass the name as `app` to every tool; without it, orders is used."
         );
+    }
+
+    #[tokio::test]
+    async fn explains_how_to_get_a_log_file() {
+        let server = wiremock::MockServer::start().await;
+        let request = LogfileRequest {
+            filter: None,
+            lines: None,
+            app: None,
+        };
+        let error = sprig_for(&server)
+            .await
+            .logfile(Parameters(request))
+            .await
+            .unwrap_err();
+        assert!(error.contains("set logging.file.name or logging.file.path"));
     }
 }

@@ -23,3 +23,62 @@ fn router(sprig: Sprig) -> Router {
     );
     Router::new().route_service("/mcp", service)
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::*;
+    use crate::{
+        actuator::{Actuator, Auth},
+        server::App,
+    };
+
+    async fn start() -> String {
+        let url = "http://localhost:8080/actuator".to_owned();
+        let app = App {
+            name: "orders".to_owned(),
+            actuator: Actuator::new(&url, Auth::None).unwrap(),
+            url,
+        };
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let router = router(Sprig::new(vec![app], false));
+        tokio::spawn(async move { axum::serve(listener, router).await });
+        format!("http://{addr}/mcp")
+    }
+
+    fn initialize() -> Value {
+        json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-06-18",
+                "capabilities": {},
+                "clientInfo": { "name": "test", "version": "1" }
+            }
+        })
+    }
+
+    #[tokio::test]
+    async fn answers_initialize_over_http() {
+        let url = start().await;
+        let body = reqwest::Client::new()
+            .post(&url)
+            .header("Accept", "application/json, text/event-stream")
+            .json(&initialize())
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        let message: Value = body
+            .lines()
+            .filter_map(|line| line.strip_prefix("data: "))
+            .find_map(|data| serde_json::from_str(data).ok())
+            .unwrap();
+        assert_eq!(message["result"]["serverInfo"]["name"], "sprig-mcp");
+    }
+}

@@ -20,3 +20,5 @@ jobs:
       - uses: rustsec/audit-check@v2
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
+          # chrono is unmaintained, but rmcp depends on it. Remove once rmcp has replaced it.
+          ignore: RUSTSEC-2026-0543

@@ -81,4 +81,19 @@ mod tests {
             .unwrap();
         assert_eq!(message["result"]["serverInfo"]["name"], "sprig-mcp");
     }
+
+    #[tokio::test]
+    async fn rejects_requests_for_other_hosts() {
+        let url = start().await;
+        let status = reqwest::Client::new()
+            .post(&url)
+            .header("Host", "attacker.example")
+            .header("Accept", "application/json, text/event-stream")
+            .json(&initialize())
+            .send()
+            .await
+            .unwrap()
+            .status();
+        assert_eq!(status, reqwest::StatusCode::FORBIDDEN);
+    }
 }

@@ -267,4 +267,11 @@ mod tests {
             clap::error::ErrorKind::MissingRequiredArgument
         );
     }
+
+    #[test]
+    fn rejects_an_empty_http_token() {
+        assert!(
+            Args::try_parse_from(["sprig-mcp", "--http=127.0.0.1:3000", "--http-token="]).is_err()
+        );
+    }
 }

@@ -200,4 +200,26 @@ mod tests {
             .status();
         assert_eq!(status, reqwest::StatusCode::OK);
     }
+
+    #[tokio::test]
+    async fn answers_only_requests_with_the_token() {
+        let url = start_with(vec![], Some("secret".to_owned())).await;
+        for (authorization, expected) in [
+            (None, 401),
+            (Some("Bearer wrong!"), 401),
+            (Some("Bearer secret2"), 401),
+            (Some("Basic secret"), 401),
+            (Some("Bearer secret"), 200),
+        ] {
+            let mut request = reqwest::Client::new()
+                .post(&url)
+                .header("Accept", "application/json, text/event-stream")
+                .json(&initialize());
+            if let Some(authorization) = authorization {
+                request = request.header("Authorization", authorization);
+            }
+            let status = request.send().await.unwrap().status();
+            assert_eq!(status.as_u16(), expected, "{authorization:?}");
+        }
+    }
 }

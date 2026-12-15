@@ -145,7 +145,13 @@ sprig-mcp --http 127.0.0.1:3000 --url http://localhost:8080/actuator
 claude mcp add --transport http sprig http://localhost:3000/mcp
 ```
 
-The server only answers requests for `localhost`. Add the host names clients use with `--allowed-host`, e.g. `--allowed-host sprig` in Docker Compose. The endpoint has no authentication of its own, so keep it on localhost or a private network, and do not combine it with `--allow-writes` where others can reach it.
+The server only answers requests for `localhost`. Add the host names clients use with `--allowed-host`, e.g. `--allowed-host sprig` in Docker Compose. By default the endpoint has no authentication, so keep it on localhost or set a token with `SPRIG_HTTP_TOKEN`, which clients send as a bearer token:
+
+```bash
+claude mcp add --transport http sprig http://localhost:3000/mcp --header "Authorization: Bearer $SPRIG_HTTP_TOKEN"
+```
+
+On an address other than localhost, `--allow-writes` only works together with a token. sprig-mcp does not encrypt connections, so put a TLS proxy in front of it outside a private network. `/healthz` answers `ok` without a token, for container health checks.
 
 The [`Dockerfile`](Dockerfile) builds an image that listens on port 3000:
 
@@ -177,6 +183,7 @@ claude mcp add sprig -e SPRIG_USERNAME=admin -e SPRIG_PASSWORD=secret -- sprig-m
 | `--config` | `SPRIG_CONFIG` | TOML file with the applications and their credentials |
 | `--http` | `SPRIG_HTTP` | Serve MCP over streamable HTTP on this address |
 | `--allowed-host` | `SPRIG_ALLOWED_HOSTS` | Extra host names the HTTP server answers to, comma-separated in the variable |
+| `--http-token` | `SPRIG_HTTP_TOKEN` | Bearer token that HTTP clients have to send |
 
 All tools only read, unless sprig-mcp is started with `--allow-writes`. That adds `set_log_level`, which changes log levels in the running application until it restarts, and `evict_cache`, which clears a cache. If the application uses Spring Security, the Actuator endpoints also need CSRF protection disabled for POST and DELETE requests.
 

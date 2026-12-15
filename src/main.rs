@@ -80,6 +80,10 @@ struct Args {
     /// Serve MCP over streamable HTTP on this address instead of stdio, e.g. 127.0.0.1:3000. Clients connect to /mcp.
     #[arg(long)]
     http: Option<SocketAddr>,
+
+    /// Extra host name the HTTP server answers to besides localhost, repeatable, e.g. --allowed-host sprig when it runs in a container.
+    #[arg(long, requires = "http")]
+    allowed_host: Vec<String>,
 }
 
 impl Args {
@@ -143,9 +147,10 @@ async fn main() -> Result<()> {
     let args = Args::parse();
     let allow_writes = args.allow_writes;
     let http = args.http;
+    let allowed_hosts = args.allowed_host.clone();
     let sprig = Sprig::new(args.apps()?, allow_writes);
     match http {
-        Some(addr) => http::serve(sprig, addr).await,
+        Some(addr) => http::serve(sprig, addr, allowed_hosts).await,
         None => {
             sprig.serve(stdio()).await?.waiting().await?;
             Ok(())

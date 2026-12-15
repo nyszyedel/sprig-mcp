@@ -78,11 +78,16 @@ struct Args {
     allow_writes: bool,
 
     /// Serve MCP over streamable HTTP on this address instead of stdio, e.g. 127.0.0.1:3000. Clients connect to /mcp.
-    #[arg(long)]
+    #[arg(long, env = "SPRIG_HTTP")]
     http: Option<SocketAddr>,
 
     /// Extra host name the HTTP server answers to besides localhost, repeatable, e.g. --allowed-host sprig when it runs in a container.
-    #[arg(long, requires = "http")]
+    #[arg(
+        long,
+        env = "SPRIG_ALLOWED_HOSTS",
+        value_delimiter = ',',
+        requires = "http"
+    )]
     allowed_host: Vec<String>,
 }
 

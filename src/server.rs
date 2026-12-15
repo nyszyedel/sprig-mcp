@@ -77,6 +77,8 @@ pub struct LoggersRequest {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct LogfileRequest {
+    /// Text that must appear in the line, ignoring case, e.g. "ERROR" or "OrderService". Only the last 256 KB of the log are searched.
+    filter: Option<String>,
     /// Number of lines from the end of the log, 100 if absent, at most 500.
     lines: Option<usize>,
     /// Name of the application to inspect. Only needed when several are configured, see the server instructions.
@@ -412,7 +414,7 @@ impl Sprig {
         self.actuator(request.app.as_deref())?
             .tail("logfile", LOG_BYTES)
             .await
-            .map(|log| logfile::summarize(&log, request.lines))
+            .map(|log| logfile::summarize(&log, request.filter.as_deref(), request.lines))
             .map_err(|error| format!("{error:#}"))
     }
 

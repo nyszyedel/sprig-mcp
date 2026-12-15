@@ -18,7 +18,7 @@ mod threaddump;
 use std::{collections::HashSet, net::SocketAddr, path::PathBuf};
 
 use anyhow::{Result, bail};
-use clap::Parser;
+use clap::{Parser, builder::NonEmptyStringValueParser};
 use rmcp::{ServiceExt, transport::stdio};
 
 use crate::{
@@ -89,6 +89,16 @@ struct Args {
         requires = "http"
     )]
     allowed_host: Vec<String>,
+
+    /// Bearer token that HTTP clients have to send.
+    #[arg(
+        long,
+        env = "SPRIG_HTTP_TOKEN",
+        hide_env_values = true,
+        value_parser = NonEmptyStringValueParser::new(),
+        requires = "http"
+    )]
+    http_token: Option<String>,
 }
 
 impl Args {
@@ -153,9 +163,10 @@ async fn main() -> Result<()> {
     let allow_writes = args.allow_writes;
     let http = args.http;
     let allowed_hosts = args.allowed_host.clone();
+    let token = args.http_token.clone();
     let sprig = Sprig::new(args.apps()?, allow_writes);
     match http {
-        Some(addr) => http::serve(sprig, addr, allowed_hosts).await,
+        Some(addr) => http::serve(sprig, addr, allowed_hosts, token).await,
         None => {
             sprig.serve(stdio()).await?.waiting().await?;
             Ok(())

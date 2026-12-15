@@ -1,7 +1,13 @@
 use std::{net::SocketAddr, sync::Arc};
 
 use anyhow::{Context, Result};
-use axum::Router;
+use axum::{
+    Router,
+    extract::{Request, State},
+    http::{StatusCode, header},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+};
 use rmcp::transport::streamable_http_server::{
     StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
 };
@@ -9,7 +15,12 @@ use tokio::net::TcpListener;
 
 use crate::server::Sprig;
 
-pub async fn serve(sprig: Sprig, addr: SocketAddr, allowed_hosts: Vec<String>) -> Result<()> {
+pub async fn serve(
+    sprig: Sprig,
+    addr: SocketAddr,
+    allowed_hosts: Vec<String>,
+    token: Option<String>,
+) -> Result<()> {
     let listener = TcpListener::bind(addr)
         .await
         .with_context(|| format!("could not listen on {addr}"))?;
@@ -25,7 +36,7 @@ pub async fn serve(sprig: Sprig, addr: SocketAddr, allowed_hosts: Vec<String>) -
     }
     let config = config(allowed_hosts);
     let sessions = config.cancellation_token.clone();
-    axum::serve(listener, router(sprig, config))
+    axum::serve(listener, router(sprig, config, token))
         .with_graceful_shutdown(async move {
             shutdown_signal().await;
             sessions.cancel();
@@ -56,13 +67,46 @@ fn config(allowed_hosts: Vec<String>) -> StreamableHttpServerConfig {
     config
 }
 
-fn router(sprig: Sprig, config: StreamableHttpServerConfig) -> Router {
+fn router(sprig: Sprig, config: StreamableHttpServerConfig, token: Option<String>) -> Router {
     let service = StreamableHttpService::new(
         move || Ok(sprig.clone()),
         Arc::new(LocalSessionManager::default()),
         config,
     );
-    Router::new().route_service("/mcp", service)
+    let router = Router::new().route_service("/mcp", service);
+    match token {
+        Some(token) => router.route_layer(middleware::from_fn_with_state(
+            Arc::<str>::from(token),
+            require_token,
+        )),
+        None => router,
+    }
+}
+
+async fn require_token(State(token): State<Arc<str>>, request: Request, next: Next) -> Response {
+    let sent = request
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.as_bytes().strip_prefix(b"Bearer "));
+    if sent.is_some_and(|sent| same(sent, token.as_bytes())) {
+        next.run(request).await
+    } else {
+        (
+            StatusCode::UNAUTHORIZED,
+            [(header::WWW_AUTHENTICATE, "Bearer")],
+        )
+            .into_response()
+    }
+}
+
+/// Compares in constant time, so response times do not reveal the token.
+fn same(left: &[u8], right: &[u8]) -> bool {
+    left.len() == right.len()
+        && left
+            .iter()
+            .zip(right)
+            .fold(0, |difference, (a, b)| difference | (a ^ b))
+            == 0
 }
 
 #[cfg(test)]
@@ -76,10 +120,10 @@ mod tests {
     };
 
     async fn start() -> String {
-        start_with(vec![]).await
+        start_with(vec![], None).await
     }
 
-    async fn start_with(allowed_hosts: Vec<String>) -> String {
+    async fn start_with(allowed_hosts: Vec<String>, token: Option<String>) -> String {
         let url = "http://localhost:8080/actuator".to_owned();
         let app = App {
             name: "orders".to_owned(),
@@ -88,7 +132,7 @@ mod tests {
         };
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        let router = router(Sprig::new(vec![app], false), config(allowed_hosts));
+        let router = router(Sprig::new(vec![app], false), config(allowed_hosts), token);
         tokio::spawn(async move { axum::serve(listener, router).await });
         format!("http://{addr}/mcp")
     }
@@ -144,7 +188,7 @@ mod tests {
 
     #[tokio::test]
     async fn accepts_requests_for_allowed_hosts() {
-        let url = start_with(vec!["sprig".to_owned()]).await;
+        let url = start_with(vec!["sprig".to_owned()], None).await;
         let status = reqwest::Client::new()
             .post(&url)
             .header("Host", "sprig:3000")

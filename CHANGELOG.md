@@ -4,6 +4,8 @@
 
 - `--config sprig.toml` to list applications with their own credentials
 - Applications configured twice are rejected
+- `--http 127.0.0.1:3000` serves MCP over streamable HTTP, `--allowed-host` for other host names
+- Dockerfile that serves MCP over HTTP on port 3000
 
 ## 0.4.0
 

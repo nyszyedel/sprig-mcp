@@ -135,6 +135,29 @@ claude mcp add sprig -- sprig-mcp --config /path/to/sprig.toml
 
 Each application can have `username` and `password`, or `token`. Write `password_env` or `token_env` instead to read the secret from an environment variable, so the file can be shared. Applications without credentials use the ones given on the command line. `--config` replaces `--app` and `--url`, and can also be set with `SPRIG_CONFIG`.
 
+To share one sprig-mcp with several clients, or to run it next to the application in a container, serve it over streamable HTTP instead of stdio:
+
+```bash
+sprig-mcp --http 127.0.0.1:3000 --url http://localhost:8080/actuator
+```
+
+```bash
+claude mcp add --transport http sprig http://localhost:3000/mcp
+```
+
+The server only answers requests for `localhost`. Add the host names clients use with `--allowed-host`, e.g. `--allowed-host sprig` in Docker Compose. The endpoint has no authentication of its own, so keep it on localhost or a private network, and do not combine it with `--allow-writes` where others can reach it.
+
+The [`Dockerfile`](Dockerfile) builds an image that listens on port 3000:
+
+```yaml
+services:
+  sprig:
+    build: https://github.com/nyszyedel/sprig-mcp.git
+    command: ["--url", "http://orders:8080/actuator"]
+    ports:
+      - "127.0.0.1:3000:3000"
+```
+
 The application needs the endpoints exposed, for example in `application.properties`:
 
 ```properties
@@ -152,6 +175,8 @@ claude mcp add sprig -e SPRIG_USERNAME=admin -e SPRIG_PASSWORD=secret -- sprig-m
 | `--username`, `--password` | `SPRIG_USERNAME`, `SPRIG_PASSWORD` | HTTP basic authentication |
 | `--token` | `SPRIG_TOKEN` | Bearer token, e.g. a JWT |
 | `--config` | `SPRIG_CONFIG` | TOML file with the applications and their credentials |
+| `--http` | `SPRIG_HTTP` | Serve MCP over streamable HTTP on this address |
+| `--allowed-host` | `SPRIG_ALLOWED_HOSTS` | Extra host names the HTTP server answers to, comma-separated in the variable |
 
 All tools only read, unless sprig-mcp is started with `--allow-writes`. That adds `set_log_level`, which changes log levels in the running application until it restarts, and `evict_cache`, which clears a cache. If the application uses Spring Security, the Actuator endpoints also need CSRF protection disabled for POST and DELETE requests.
 

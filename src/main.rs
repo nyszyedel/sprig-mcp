@@ -102,6 +102,14 @@ struct Args {
 }
 
 impl Args {
+    fn check_writes(&self) -> Result<()> {
+        let public = self.http.is_some_and(|addr| !addr.ip().is_loopback());
+        if self.allow_writes && public && self.http_token.is_none() {
+            bail!("--allow-writes on an address other than localhost needs --http-token");
+        }
+        Ok(())
+    }
+
     fn apps(self) -> Result<Vec<App>> {
         let targets: Vec<(String, String, Option<Auth>)> = if let Some(path) = &self.config {
             settings::read(path)?
@@ -160,6 +168,7 @@ fn named_url(value: &str) -> Result<(String, String), String> {
 #[tokio::main]
 async fn main() -> Result<()> {
     let args = Args::parse();
+    args.check_writes()?;
     let allow_writes = args.allow_writes;
     let http = args.http;
     let allowed_hosts = args.allowed_host.clone();
@@ -273,5 +282,18 @@ mod tests {
         assert!(
             Args::try_parse_from(["sprig-mcp", "--http=127.0.0.1:3000", "--http-token="]).is_err()
         );
+    }
+
+    #[test]
+    fn public_writes_need_a_token() {
+        let check = |flags: &[&str]| {
+            Args::try_parse_from(["sprig-mcp", "--allow-writes"].iter().chain(flags))
+                .unwrap()
+                .check_writes()
+        };
+        assert!(check(&["--http=0.0.0.0:3000"]).is_err());
+        assert!(check(&["--http=0.0.0.0:3000", "--http-token=secret"]).is_ok());
+        assert!(check(&["--http=127.0.0.1:3000"]).is_ok());
+        assert!(check(&[]).is_ok());
     }
 }

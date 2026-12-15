@@ -1,7 +1,7 @@
 use std::fmt;
 
 use anyhow::{Context, Result, anyhow, bail};
-use reqwest::{RequestBuilder, Response, StatusCode, Url, redirect::Policy};
+use reqwest::{RequestBuilder, Response, StatusCode, Url, header, redirect::Policy};
 use serde_json::Value;
 
 #[derive(Clone)]
@@ -59,6 +59,32 @@ impl Actuator {
             .with_context(|| format!("{url} did not return JSON"))
     }
 
+    /// The last `bytes` of a text endpoint, starting at a full line.
+    pub async fn tail(&self, endpoint: &str, bytes: usize) -> Result<String> {
+        let url = self.url(endpoint, &[], &[])?;
+        let request = self
+            .http
+            .get(url.clone())
+            .header(header::RANGE, format!("bytes=-{bytes}"));
+        let response = self.send(request, &url, endpoint).await?;
+        if response.status() == StatusCode::RANGE_NOT_SATISFIABLE {
+            return Ok(String::new());
+        }
+        let starts_later = response
+            .headers()
+            .get(header::CONTENT_RANGE)
+            .and_then(|range| range.to_str().ok())
+            .is_some_and(|range| !range.starts_with("bytes 0-"));
+        let text = response
+            .text()
+            .await
+            .with_context(|| format!("could not read {url}"))?;
+        Ok(match text.split_once('\n') {
+            Some((_, rest)) if starts_later => rest.to_owned(),
+            _ => text,
+        })
+    }
+
     pub async fn post(&self, endpoint: &str, path: &[&str], body: &Value) -> Result<()> {
         let url = self.url(endpoint, path, &[])?;
         self.change(self.http.post(url.clone()).json(body), &url, endpoint)
@@ -113,7 +139,10 @@ impl Actuator {
                 "{url} returned {status}. The Actuator endpoints need authentication: start sprig-mcp with --username and --password, or --token."
             );
         }
-        if !status.is_success() && status != StatusCode::SERVICE_UNAVAILABLE {
+        if !status.is_success()
+            && status != StatusCode::SERVICE_UNAVAILABLE
+            && status != StatusCode::RANGE_NOT_SATISFIABLE
+        {
             bail!("{url} returned {status}");
         }
         Ok(response)

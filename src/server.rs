@@ -9,8 +9,8 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::{
-    actuator::Actuator, beans, caches, conditions, config, httpexchanges, loggers, mappings,
-    metrics, migrations, scheduledtasks, security, threaddump,
+    actuator::Actuator, beans, caches, conditions, config, httpexchanges, logfile, loggers,
+    mappings, metrics, migrations, scheduledtasks, security, threaddump,
 };
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -71,6 +71,14 @@ pub struct MetricsRequest {
 pub struct LoggersRequest {
     /// Part of the logger or logger group name, e.g. "org.springframework.security" or "web".
     query: String,
+    /// Name of the application to inspect. Only needed when several are configured, see the server instructions.
+    app: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct LogfileRequest {
+    /// Number of lines from the end of the log, 100 if absent, at most 500.
+    lines: Option<usize>,
     /// Name of the application to inspect. Only needed when several are configured, see the server instructions.
     app: Option<String>,
 }
@@ -395,6 +403,20 @@ impl Sprig {
     }
 
     #[tool(
+        description = "Last lines of the application's log file, e.g. to find the stack trace of a failed request. Needs logging.file.name or logging.file.path in the application."
+    )]
+    async fn logfile(
+        &self,
+        Parameters(request): Parameters<LogfileRequest>,
+    ) -> Result<String, String> {
+        self.actuator(request.app.as_deref())?
+            .tail("logfile", LOG_BYTES)
+            .await
+            .map(|log| logfile::summarize(&log, request.lines))
+            .map_err(|error| format!("{error:#}"))
+    }
+
+    #[tool(
         description = "Thread dump of the running application, for when it hangs or is slow: deadlocks, blocked and waiting threads grouped by the lock they wait for, the thread holding it and where in the code each thread waits."
     )]
     async fn thread_dump(
@@ -475,6 +497,8 @@ impl ServerHandler for Sprig {
             .with_instructions(instructions(&self.apps))
     }
 }
+
+const LOG_BYTES: usize = 256 * 1024;
 
 const LEVELS: [&str; 6] = ["TRACE", "DEBUG", "INFO", "WARN", "ERROR", "OFF"];
 

@@ -5,6 +5,7 @@ mod conditions;
 mod config;
 mod http;
 mod httpexchanges;
+mod logfile;
 mod loggers;
 mod mappings;
 mod metrics;

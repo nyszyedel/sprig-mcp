@@ -242,4 +242,13 @@ mod tests {
             assert_eq!(error.kind(), clap::error::ErrorKind::ArgumentConflict);
         }
     }
+
+    #[test]
+    fn allowed_hosts_need_http() {
+        let error = Args::try_parse_from(["sprig-mcp", "--allowed-host=sprig"]).unwrap_err();
+        assert_eq!(
+            error.kind(),
+            clap::error::ErrorKind::MissingRequiredArgument
+        );
+    }
 }

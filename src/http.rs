@@ -11,6 +11,10 @@ use crate::server::Sprig;
 
 pub async fn serve(sprig: Sprig, addr: SocketAddr, allowed_hosts: Vec<String>) -> Result<()> {
     let listener = TcpListener::bind(addr).await?;
+    eprintln!(
+        "sprig-mcp listening on http://{}/mcp",
+        listener.local_addr()?
+    );
     let config = config(allowed_hosts);
     let sessions = config.cancellation_token.clone();
     axum::serve(listener, router(sprig, config))

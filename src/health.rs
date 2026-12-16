@@ -72,4 +72,20 @@ mod tests {
             "Application: UP\nComponents are hidden, set management.endpoint.health.show-details=always to see them."
         );
     }
+
+    #[test]
+    fn lists_parts_of_composite_components() {
+        let health = json!({
+            "status": "UP",
+            "components": {
+                "db": { "status": "UP", "components": {
+                    "orders": { "status": "UP", "details": { "database": "PostgreSQL" } }
+                }}
+            }
+        });
+        assert_eq!(
+            summarize(&health),
+            "Application: UP\ndb: UP\ndb/orders: UP (database=PostgreSQL)"
+        );
+    }
 }

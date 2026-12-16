@@ -3,6 +3,9 @@ use serde_json::Value;
 pub fn summarize(info: &Value) -> String {
     let mut lines = Vec::new();
     flatten(String::new(), info, &mut lines);
+    if lines.is_empty() {
+        return "The application provides no information. Add the build version with the build-info goal of spring-boot-maven-plugin or springBoot { buildInfo() } in Gradle, and Java details with management.info.java.enabled=true.".to_owned();
+    }
     lines.join("\n")
 }
 
@@ -50,5 +53,10 @@ mod tests {
                 "java.version: 25"
             ]
         );
+    }
+
+    #[test]
+    fn explains_an_empty_response() {
+        assert!(summarize(&json!({})).starts_with("The application provides no information."));
     }
 }

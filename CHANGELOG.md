@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 
 - `--config sprig.toml` to list applications with their own credentials
 - Applications configured twice are rejected

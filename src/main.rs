@@ -4,6 +4,7 @@ mod caches;
 mod conditions;
 mod config;
 mod duration;
+mod health;
 mod http;
 mod httpexchanges;
 mod info;

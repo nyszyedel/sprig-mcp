@@ -9,8 +9,8 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::{
-    actuator::Actuator, beans, caches, conditions, config, httpexchanges, info, logfile, loggers,
-    mappings, metrics, migrations, scheduledtasks, security, startup, threaddump,
+    actuator::Actuator, beans, caches, conditions, config, health, httpexchanges, info, logfile,
+    loggers, mappings, metrics, migrations, scheduledtasks, security, startup, threaddump,
 };
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -175,7 +175,7 @@ impl Sprig {
         description = "Health of the Spring Boot application and each of its components (database, disk space, ...)."
     )]
     async fn health(&self, Parameters(request): Parameters<AppRequest>) -> Result<String, String> {
-        self.fetch(request.app, "health", pretty).await
+        self.fetch(request.app, "health", health::summarize).await
     }
 
     #[tool(
@@ -609,10 +609,6 @@ fn startup_hint(error: String) -> String {
     } else {
         error
     }
-}
-
-fn pretty(value: &Value) -> String {
-    serde_json::to_string_pretty(value).unwrap_or_else(|_| value.to_string())
 }
 
 #[cfg(test)]

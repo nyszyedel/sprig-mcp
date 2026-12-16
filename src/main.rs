@@ -3,6 +3,7 @@ mod beans;
 mod caches;
 mod conditions;
 mod config;
+mod duration;
 mod http;
 mod httpexchanges;
 mod info;

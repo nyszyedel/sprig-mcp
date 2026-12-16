@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::{
-    actuator::Actuator, beans, caches, conditions, config, httpexchanges, logfile, loggers,
+    actuator::Actuator, beans, caches, conditions, config, httpexchanges, info, logfile, loggers,
     mappings, metrics, migrations, scheduledtasks, security, threaddump,
 };
 
@@ -168,6 +168,13 @@ impl Sprig {
     )]
     async fn health(&self, Parameters(request): Parameters<AppRequest>) -> Result<String, String> {
         self.fetch(request.app, "health", pretty).await
+    }
+
+    #[tool(
+        description = "Which version of the application runs: build version and time, Git commit, Java and operating system, as far as the application provides them."
+    )]
+    async fn info(&self, Parameters(request): Parameters<AppRequest>) -> Result<String, String> {
+        self.fetch(request.app, "info", info::summarize).await
     }
 
     #[tool(

@@ -1,4 +1,4 @@
-use std::fmt;
+use std::{fmt, time::Duration};
 
 use anyhow::{Context, Result, anyhow, bail};
 use reqwest::{RequestBuilder, Response, StatusCode, Url, header, redirect::Policy};
@@ -26,7 +26,10 @@ pub struct Actuator {
     http: reqwest::Client,
     base_url: String,
     auth: Auth,
+    timeout: Duration,
 }
+
+pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 
 impl Actuator {
     pub fn new(base_url: &str, auth: Auth) -> Result<Self> {
@@ -36,6 +39,7 @@ impl Actuator {
                 .build()?,
             base_url: base_url.trim_end_matches('/').to_owned(),
             auth,
+            timeout: DEFAULT_TIMEOUT,
         })
     }
 
@@ -122,9 +126,17 @@ impl Actuator {
             Auth::Bearer(token) => request.bearer_auth(token),
         };
         let response = request
+            .timeout(self.timeout)
             .send()
             .await
-            .with_context(|| format!("cannot reach {url}"))?;
+            .map_err(|error| {
+                let problem = if error.is_timeout() {
+                    format!("{url} did not answer within {} s", self.timeout.as_secs())
+                } else {
+                    format!("cannot reach {url}")
+                };
+                anyhow!(error).context(problem)
+            })?;
         let status = response.status();
         if status == StatusCode::NOT_FOUND {
             bail!(

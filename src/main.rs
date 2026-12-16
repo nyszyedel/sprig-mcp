@@ -311,4 +311,9 @@ mod tests {
         assert!(check(&["--http=127.0.0.1:3000"]).is_ok());
         assert!(check(&[]).is_ok());
     }
+
+    #[test]
+    fn rejects_a_timeout_of_zero() {
+        assert!(Args::try_parse_from(["sprig-mcp", "--timeout=0"]).is_err());
+    }
 }

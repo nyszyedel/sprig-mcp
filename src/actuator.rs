@@ -430,4 +430,18 @@ mod tests {
     async fn treats_an_unsatisfiable_range_as_an_empty_file() {
         assert_eq!(tail_of(ResponseTemplate::new(416)).await, "");
     }
+
+    #[tokio::test]
+    async fn gives_up_when_the_application_hangs() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(5)))
+            .mount(&server)
+            .await;
+        let actuator = Actuator::new(&format!("{}/actuator", server.uri()), Auth::None)
+            .unwrap()
+            .with_timeout(Duration::from_secs(1));
+        let error = actuator.get("health").await.unwrap_err();
+        assert!(error.to_string().ends_with("did not answer within 1 s"));
+    }
 }

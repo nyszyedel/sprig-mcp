@@ -86,6 +86,14 @@ pub struct LogfileRequest {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct StartupRequest {
+    /// Part of the bean or step name, e.g. "dataSource" or "spring.data". Without it, all steps are compared.
+    query: Option<String>,
+    /// Name of the application to inspect. Only needed when several are configured, see the server instructions.
+    app: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct SetLogLevelRequest {
     /// Full logger or logger group name, e.g. "org.springframework.security" or "ROOT".
     logger: String,
@@ -428,8 +436,14 @@ impl Sprig {
     #[tool(
         description = "Slowest steps of the application start, e.g. which beans take long to create. Needs a BufferingApplicationStartup in the application."
     )]
-    async fn startup(&self, Parameters(request): Parameters<AppRequest>) -> Result<String, String> {
-        self.fetch(request.app, "startup", startup::summarize).await
+    async fn startup(
+        &self,
+        Parameters(request): Parameters<StartupRequest>,
+    ) -> Result<String, String> {
+        self.fetch(request.app.clone(), "startup", |value| {
+            startup::summarize(value, request.query.as_deref())
+        })
+        .await
     }
 
     #[tool(

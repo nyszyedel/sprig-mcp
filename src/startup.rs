@@ -12,8 +12,16 @@ struct Step {
     own: u64,
 }
 
-pub fn summarize(startup: &Value) -> String {
+pub fn summarize(startup: &Value, query: Option<&str>) -> String {
+    let needle = query.unwrap_or_default().to_lowercase();
     let mut steps = steps(&startup["timeline"]["events"]);
+    steps.retain(|step| step.text.to_lowercase().contains(&needle));
+    if steps.is_empty() {
+        return match query {
+            Some(query) => format!("No startup step contains '{query}'."),
+            None => "No startup steps recorded.".to_owned(),
+        };
+    }
     let total = steps.len();
     steps.sort_by_key(|step| std::cmp::Reverse(step.own));
     let mut lines = vec![format!(
@@ -107,11 +115,25 @@ mod tests {
     #[test]
     fn lists_the_slowest_steps_first() {
         assert_eq!(
-            summarize(&startup()),
+            summarize(&startup(), None),
             "Slowest of 3 startup steps by their own time, without nested steps:\n\
              1300 ms spring.beans.instantiate beanName=entityManagerFactory (1500 ms with nested steps)\n\
              300 ms spring.context.refresh (1800 ms with nested steps)\n\
              200 ms spring.beans.instantiate beanName=dataSource"
         );
+    }
+
+    #[test]
+    fn filters_steps_but_keeps_their_own_time() {
+        assert_eq!(
+            summarize(&startup(), Some("entitymanager")),
+            "Slowest of 1 startup steps by their own time, without nested steps:\n\
+             1300 ms spring.beans.instantiate beanName=entityManagerFactory (1500 ms with nested steps)"
+        );
+        assert_eq!(
+            summarize(&startup(), Some("kafka")),
+            "No startup step contains 'kafka'."
+        );
+        assert_eq!(summarize(&json!({}), None), "No startup steps recorded.");
     }
 }

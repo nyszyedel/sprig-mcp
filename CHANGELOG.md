@@ -8,6 +8,10 @@
 - `--http-token` to require a bearer token, and `/healthz` for health checks
 - Dockerfile that serves MCP over HTTP on port 3000
 - `logfile` tool
+- `info` tool for the build version, Git commit and Java version
+- `startup` tool for the slowest startup steps
+- `health` answers with one line per component instead of JSON
+- Requests give up after 30 seconds, `--timeout` to change that
 
 ## 0.4.0
 

@@ -14,6 +14,7 @@ A single binary, no JVM or Node.js needed.
 | Tool | Actuator endpoint | What it answers |
 |---|---|---|
 | `health` | `/health` | Is the application up, which component is down? |
+| `info` | `/info` | Which version and commit of the application runs, on which Java? |
 | `mappings` | `/mappings` | Which HTTP endpoints exist and which controller method handles them? |
 | `beans` | `/beans` | Which beans match a name or class, what do they depend on and who uses them? |
 | `config` | `/env` | Which value does a property have, where does it come from and what does it override? |
@@ -24,6 +25,7 @@ A single binary, no JVM or Node.js needed.
 | `http_exchanges` | `/httpexchanges` | Which recent requests failed or were slow? |
 | `migrations` | `/flyway`, `/liquibase` | Which schema version is the database on and which migrations are pending? |
 | `logfile` | `/logfile` | What did the application log last, and which lines mention an error or class? |
+| `startup` | `/startup` | Why does the application start slowly, which beans take long to create? |
 | `thread_dump` | `/threaddump` | Why does the application hang: which threads are deadlocked or wait for which lock? |
 | `caches` | `/caches` | Which caches exist and which cache manager and store do they use? |
 | `security` | `/securityfilterchains` | Which filter chains and authorization rules exist, which chains are never reached, which method security annotations are not checked? |
@@ -31,7 +33,7 @@ A single binary, no JVM or Node.js needed.
 | `set_log_level` | `POST /loggers/{name}` | Turn on DEBUG for a logger while investigating, only with `--allow-writes` |
 | `evict_cache` | `DELETE /caches/{name}` | Clear a cache to rule out stale entries, only with `--allow-writes` |
 
-The two security tools need [spring-security-inspector](https://github.com/nyszyedel/spring-security-inspector) in the application. `http_exchanges` needs an `HttpExchangeRepository` bean, e.g. `InMemoryHttpExchangeRepository`, otherwise Spring Boot does not record requests. `logfile` needs `logging.file.name` or `logging.file.path`, and passes log lines to the agent as they are, so check that the log contains no secrets.
+The two security tools need [spring-security-inspector](https://github.com/nyszyedel/spring-security-inspector) in the application. `http_exchanges` needs an `HttpExchangeRepository` bean, e.g. `InMemoryHttpExchangeRepository`, otherwise Spring Boot does not record requests. `startup` needs a `BufferingApplicationStartup` on the `SpringApplication`. `logfile` needs `logging.file.name` or `logging.file.path`, and passes log lines to the agent as they are, so check that the log contains no secrets.
 
 ## How it works
 
@@ -43,6 +45,7 @@ sprig-mcp runs next to your MCP client and talks to the application only over it
 - Which bean implements `PaymentService` and where does it come from?
 - Why is `DataSourceAutoConfiguration` not active?
 - Which value does `spring.datasource.url` have and which file sets it?
+- Which beans make the application start slowly?
 - How many requests did `/api/orders` get and how slow were they?
 
 ## Requirements
@@ -168,7 +171,7 @@ services:
 The application needs the endpoints exposed, for example in `application.properties`:
 
 ```properties
-management.endpoints.web.exposure.include=health,mappings,beans,env,conditions,metrics,loggers,scheduledtasks,caches,threaddump,httpexchanges,logfile,flyway,liquibase,securityfilterchains
+management.endpoints.web.exposure.include=health,info,mappings,beans,env,conditions,metrics,loggers,scheduledtasks,caches,threaddump,startup,httpexchanges,logfile,flyway,liquibase,securityfilterchains
 ```
 
 If the Actuator endpoints are secured, pass credentials as environment variables, so they do not show up in the process list:

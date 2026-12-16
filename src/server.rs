@@ -10,7 +10,7 @@ use serde_json::Value;
 
 use crate::{
     actuator::Actuator, beans, caches, conditions, config, httpexchanges, info, logfile, loggers,
-    mappings, metrics, migrations, scheduledtasks, security, threaddump,
+    mappings, metrics, migrations, scheduledtasks, security, startup, threaddump,
 };
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -423,6 +423,13 @@ impl Sprig {
             .await
             .map(|log| logfile::summarize(&log, request.filter.as_deref(), request.lines))
             .map_err(|error| logfile_hint(format!("{error:#}")))
+    }
+
+    #[tool(
+        description = "Slowest steps of the application start, e.g. which beans take long to create. Needs a BufferingApplicationStartup in the application."
+    )]
+    async fn startup(&self, Parameters(request): Parameters<AppRequest>) -> Result<String, String> {
+        self.fetch(request.app, "startup", startup::summarize).await
     }
 
     #[tool(

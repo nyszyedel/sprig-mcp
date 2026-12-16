@@ -20,7 +20,7 @@ mod settings;
 mod startup;
 mod threaddump;
 
-use std::{collections::HashSet, net::SocketAddr, path::PathBuf};
+use std::{collections::HashSet, net::SocketAddr, path::PathBuf, time::Duration};
 
 use anyhow::{Result, bail};
 use clap::{Parser, builder::NonEmptyStringValueParser};
@@ -77,6 +77,15 @@ struct Args {
         conflicts_with = "username"
     )]
     token: Option<String>,
+
+    /// Seconds to wait for an answer of the application.
+    #[arg(
+        long,
+        env = "SPRIG_TIMEOUT",
+        default_value_t = 30,
+        value_parser = clap::value_parser!(u64).range(1..)
+    )]
+    timeout: u64,
 
     /// Allow tools that change the running application: set_log_level and evict_cache.
     #[arg(long)]
@@ -138,6 +147,7 @@ impl Args {
                 bail!("application '{name}' is configured twice");
             }
         }
+        let timeout = Duration::from_secs(self.timeout);
         let default_auth = self.auth();
         targets
             .into_iter()
@@ -145,7 +155,7 @@ impl Args {
                 let auth = auth.unwrap_or_else(|| default_auth.clone());
                 Ok(App {
                     name,
-                    actuator: Actuator::new(&url, auth)?,
+                    actuator: Actuator::new(&url, auth)?.with_timeout(timeout),
                     url,
                 })
             })

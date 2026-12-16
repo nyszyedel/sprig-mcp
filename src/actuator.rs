@@ -29,7 +29,7 @@ pub struct Actuator {
     timeout: Duration,
 }
 
-pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
+const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 
 impl Actuator {
     pub fn new(base_url: &str, auth: Auth) -> Result<Self> {
@@ -41,6 +41,11 @@ impl Actuator {
             auth,
             timeout: DEFAULT_TIMEOUT,
         })
+    }
+
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
     }
 
     pub async fn get(&self, endpoint: &str) -> Result<Value> {

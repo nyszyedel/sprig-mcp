@@ -444,6 +444,7 @@ impl Sprig {
             startup::summarize(value, request.query.as_deref())
         })
         .await
+        .map_err(startup_hint)
     }
 
     #[tool(
@@ -600,6 +601,16 @@ fn logfile_hint(error: String) -> String {
     }
 }
 
+fn startup_hint(error: String) -> String {
+    if error.contains("404") {
+        format!(
+            "{error} The endpoint only exists when the application records its start: call setApplicationStartup(new BufferingApplicationStartup(2048)) on the SpringApplication before run()."
+        )
+    } else {
+        error
+    }
+}
+
 fn pretty(value: &Value) -> String {
     serde_json::to_string_pretty(value).unwrap_or_else(|_| value.to_string())
 }
@@ -730,5 +741,20 @@ mod tests {
             .await
             .unwrap_err();
         assert!(error.contains("set logging.file.name or logging.file.path"));
+    }
+
+    #[tokio::test]
+    async fn explains_how_to_record_the_start() {
+        let server = wiremock::MockServer::start().await;
+        let request = StartupRequest {
+            query: None,
+            app: None,
+        };
+        let error = sprig_for(&server)
+            .await
+            .startup(Parameters(request))
+            .await
+            .unwrap_err();
+        assert!(error.contains("BufferingApplicationStartup"));
     }
 }

@@ -60,12 +60,24 @@ impl Actuator {
     ) -> Result<Value> {
         let url = self.url(endpoint, path, query)?;
         let response = self
-            .send(self.http.get(url.clone()), &url, endpoint)
+            .send(self.http.get(url.clone()), &url, endpoint, self.timeout)
             .await?;
         response
             .json()
             .await
             .with_context(|| format!("{url} did not return JSON"))
+    }
+
+    /// A response to read in chunks, for endpoints that need longer than the usual timeout.
+    pub async fn stream(
+        &self,
+        endpoint: &str,
+        query: &[(&str, &str)],
+        timeout: Duration,
+    ) -> Result<Response> {
+        let url = self.url(endpoint, &[], query)?;
+        self.send(self.http.get(url.clone()), &url, endpoint, timeout)
+            .await
     }
 
     /// The last `bytes` of a text endpoint, starting at a full line.
@@ -75,7 +87,7 @@ impl Actuator {
             .http
             .get(url.clone())
             .header(header::RANGE, format!("bytes=-{bytes}"));
-        let response = self.send(request, &url, endpoint).await?;
+        let response = self.send(request, &url, endpoint, self.timeout).await?;
         if response.status() == StatusCode::RANGE_NOT_SATISFIABLE {
             return Ok(String::new());
         }
@@ -112,7 +124,7 @@ impl Actuator {
     }
 
     async fn change(&self, request: RequestBuilder, url: &Url, endpoint: &str) -> Result<()> {
-        self.send(request, url, endpoint).await.map_err(|error| {
+        self.send(request, url, endpoint, self.timeout).await.map_err(|error| {
             if error.to_string().contains("need authentication") {
                 error.context(format!(
                     "Spring Security rejected the change to {url}. Besides authentication, POST and DELETE requests need CSRF protection disabled for the Actuator endpoints, e.g. csrf.ignoringRequestMatchers(EndpointRequest.toAnyEndpoint())"
@@ -124,24 +136,26 @@ impl Actuator {
         Ok(())
     }
 
-    async fn send(&self, request: RequestBuilder, url: &Url, endpoint: &str) -> Result<Response> {
+    async fn send(
+        &self,
+        request: RequestBuilder,
+        url: &Url,
+        endpoint: &str,
+        timeout: Duration,
+    ) -> Result<Response> {
         let request = match &self.auth {
             Auth::None => request,
             Auth::Basic { username, password } => request.basic_auth(username, Some(password)),
             Auth::Bearer(token) => request.bearer_auth(token),
         };
-        let response = request
-            .timeout(self.timeout)
-            .send()
-            .await
-            .map_err(|error| {
-                let problem = if error.is_timeout() {
-                    format!("{url} did not answer within {} s", self.timeout.as_secs())
-                } else {
-                    format!("cannot reach {url}")
-                };
-                anyhow!(error).context(problem)
-            })?;
+        let response = request.timeout(timeout).send().await.map_err(|error| {
+            let problem = if error.is_timeout() {
+                format!("{url} did not answer within {} s", timeout.as_secs())
+            } else {
+                format!("cannot reach {url}")
+            };
+            anyhow!(error).context(problem)
+        })?;
         let status = response.status();
         if status == StatusCode::NOT_FOUND {
             bail!(

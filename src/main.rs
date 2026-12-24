@@ -8,6 +8,8 @@ mod dependencies;
 mod diagnosis;
 mod duration;
 mod health;
+mod heap;
+mod hprof;
 mod http;
 mod httpexchanges;
 mod info;
@@ -31,7 +33,7 @@ use rmcp::{ServiceExt, transport::stdio};
 
 use crate::{
     actuator::{Actuator, Auth},
-    server::{App, Sprig},
+    server::{App, Permissions, Sprig},
 };
 
 /// MCP server that lets AI agents inspect a running Spring Boot application.
@@ -93,6 +95,10 @@ struct Args {
     /// Allow tools that change the running application: set_log_level and evict_cache.
     #[arg(long)]
     allow_writes: bool,
+
+    /// Allow heap_histogram, which makes the application write a heap dump and pauses it meanwhile.
+    #[arg(long)]
+    allow_heap_dump: bool,
 
     /// Serve MCP over streamable HTTP on this address instead of stdio, e.g. 127.0.0.1:3000. Clients connect to /mcp.
     #[arg(long, env = "SPRIG_HTTP")]
@@ -187,11 +193,14 @@ fn named_url(value: &str) -> Result<(String, String), String> {
 async fn main() -> Result<()> {
     let args = Args::parse();
     args.check_writes()?;
-    let allow_writes = args.allow_writes;
+    let permissions = Permissions {
+        writes: args.allow_writes,
+        heap_dump: args.allow_heap_dump,
+    };
     let http = args.http;
     let allowed_hosts = args.allowed_host.clone();
     let token = args.http_token.clone();
-    let sprig = Sprig::new(args.apps()?, allow_writes);
+    let sprig = Sprig::new(args.apps()?, permissions);
     match http {
         Some(addr) => http::serve(sprig, addr, allowed_hosts, token).await,
         None => {

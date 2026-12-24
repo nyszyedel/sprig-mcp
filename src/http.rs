@@ -118,7 +118,7 @@ mod tests {
     use super::*;
     use crate::{
         actuator::{Actuator, Auth},
-        server::App,
+        server::{App, Permissions},
     };
 
     async fn start() -> String {
@@ -134,7 +134,11 @@ mod tests {
         };
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        let router = router(Sprig::new(vec![app], false), config(allowed_hosts), token);
+        let router = router(
+            Sprig::new(vec![app], Permissions::default()),
+            config(allowed_hosts),
+            token,
+        );
         tokio::spawn(async move { axum::serve(listener, router).await });
         format!("http://{addr}/mcp")
     }

@@ -1,3 +1,9 @@
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+    time::Instant,
+};
+
 use rmcp::{
     ServerHandler,
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
@@ -10,8 +16,8 @@ use serde_json::Value;
 
 use crate::{
     actuator::Actuator, beans, caches, conditions, config, configprops, dependencies, diagnosis,
-    health, httpexchanges, info, logfile, loggers, mappings, metrics, migrations, scheduledtasks,
-    security, startup, threaddump,
+    health, heap, httpexchanges, info, logfile, loggers, mappings, metrics, migrations,
+    scheduledtasks, security, startup, threaddump,
 };
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -157,6 +163,14 @@ pub struct DependenciesRequest {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct HeapHistogramRequest {
+    /// Part of the class name, e.g. "com.example" or "Order[]". Without it, the largest classes are listed.
+    query: Option<String>,
+    /// Name of the application to inspect. Only needed when several are configured, see the server instructions.
+    app: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct CompareConfigRequest {
     /// Name of the application to compare with, see the server instructions.
     other: String,
@@ -177,11 +191,20 @@ pub struct App {
 pub struct Sprig {
     apps: Vec<App>,
     tool_router: ToolRouter<Self>,
+    /// The latest heap histogram of each application.
+    heaps: Arc<Mutex<HashMap<String, heap::Snapshot>>>,
+}
+
+/// What the tools may do besides reading.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Permissions {
+    pub writes: bool,
+    pub heap_dump: bool,
 }
 
 #[tool_router]
 impl Sprig {
-    pub fn new(apps: Vec<App>, allow_writes: bool) -> Self {
+    pub fn new(apps: Vec<App>, permissions: Permissions) -> Self {
         let mut tool_router = Self::tool_router();
         for (name, route) in &mut tool_router.map {
             let changes = WRITE_TOOLS.contains(&name.as_ref());
@@ -193,15 +216,22 @@ impl Sprig {
                     .open_world(false),
             );
         }
-        if !allow_writes {
+        if !permissions.writes {
             for tool in WRITE_TOOLS {
                 tool_router.remove_route(tool);
             }
         }
+        if !permissions.heap_dump {
+            tool_router.remove_route("heap_histogram");
+        }
         if apps.len() < 2 {
             tool_router.remove_route("compare_config");
         }
-        Self { apps, tool_router }
+        Self {
+            apps,
+            tool_router,
+            heaps: Arc::default(),
+        }
     }
 
     #[tool(
@@ -554,6 +584,30 @@ impl Sprig {
     }
 
     #[tool(
+        description = "Which classes use the memory: number and size of the reachable objects per class. Later calls also show what grew since the last one, to find a memory leak. The application pauses while it writes the heap dump, from a second to minutes for a large heap, so ask before using it in production. Object contents are not read."
+    )]
+    async fn heap_histogram(
+        &self,
+        Parameters(request): Parameters<HeapHistogramRequest>,
+    ) -> Result<String, String> {
+        let app = select(&self.apps, request.app.as_deref())?;
+        let histogram = heap::load(&app.actuator)
+            .await
+            .map_err(|error| heap_dump_hint(format!("{error:#}")))?;
+        let mut heaps = self
+            .heaps
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let summary = heap::summarize(&histogram, request.query.as_deref(), heaps.get(&app.name));
+        let snapshot = heap::Snapshot {
+            taken: Instant::now(),
+            histogram,
+        };
+        heaps.insert(app.name.clone(), snapshot);
+        Ok(summary)
+    }
+
+    #[tool(
         description = "Removes all entries from one cache in the running application, e.g. to check whether a stale cache causes a wrong result."
     )]
     async fn evict_cache(
@@ -709,6 +763,16 @@ fn startup_hint(error: String) -> String {
     }
 }
 
+fn heap_dump_hint(error: String) -> String {
+    if error.contains("404") {
+        format!(
+            "{error} Spring Boot also disables the endpoint by default, set management.endpoint.heapdump.access=unrestricted."
+        )
+    } else {
+        error
+    }
+}
+
 fn sbom_hint(error: String) -> String {
     if error.contains("404") {
         format!(
@@ -724,11 +788,20 @@ mod tests {
     use super::*;
     use crate::actuator::Auth;
 
+    const ALL: Permissions = Permissions {
+        writes: true,
+        heap_dump: true,
+    };
+
     #[test]
     fn offers_write_tools_only_when_allowed() {
         for tool in WRITE_TOOLS {
-            assert!(!Sprig::new(apps(), false).tool_router.has_route(tool));
-            assert!(Sprig::new(apps(), true).tool_router.has_route(tool));
+            assert!(
+                !Sprig::new(apps(), Permissions::default())
+                    .tool_router
+                    .has_route(tool)
+            );
+            assert!(Sprig::new(apps(), ALL).tool_router.has_route(tool));
         }
     }
 
@@ -754,7 +827,7 @@ mod tests {
             actuator: Actuator::new(&url, Auth::None).unwrap(),
             url,
         };
-        Sprig::new(vec![app], true)
+        Sprig::new(vec![app], ALL)
     }
 
     #[tokio::test]
@@ -926,12 +999,12 @@ mod tests {
     fn offers_the_comparison_only_for_several_apps() {
         let one = apps().into_iter().take(1).collect();
         assert!(
-            !Sprig::new(one, false)
+            !Sprig::new(one, Permissions::default())
                 .tool_router
                 .has_route("compare_config")
         );
         assert!(
-            Sprig::new(apps(), false)
+            Sprig::new(apps(), Permissions::default())
                 .tool_router
                 .has_route("compare_config")
         );
@@ -944,7 +1017,7 @@ mod tests {
             query: None,
             app: None,
         };
-        let error = Sprig::new(apps(), false)
+        let error = Sprig::new(apps(), Permissions::default())
             .compare_config(Parameters(request))
             .await
             .unwrap_err();
@@ -953,11 +1026,46 @@ mod tests {
 
     #[test]
     fn tells_clients_which_tools_change_the_application() {
-        let sprig = Sprig::new(apps(), true);
+        let sprig = Sprig::new(apps(), ALL);
         for tool in sprig.tool_router.list_all() {
             let read_only = tool.annotations.unwrap().read_only_hint;
             let changes = WRITE_TOOLS.contains(&tool.name.as_ref());
             assert_eq!(read_only, Some(!changes), "{}", tool.name);
         }
+    }
+
+    #[test]
+    fn offers_heap_histograms_only_when_allowed() {
+        assert!(
+            !Sprig::new(apps(), Permissions::default())
+                .tool_router
+                .has_route("heap_histogram")
+        );
+        assert!(
+            Sprig::new(apps(), ALL)
+                .tool_router
+                .has_route("heap_histogram")
+        );
+    }
+
+    #[tokio::test]
+    async fn remembers_the_last_heap_histogram() {
+        let server = wiremock::MockServer::start().await;
+        wiremock::Mock::given(wiremock::matchers::path("/actuator/heapdump"))
+            .respond_with(
+                wiremock::ResponseTemplate::new(200).set_body_bytes(crate::hprof::tests::dump()),
+            )
+            .mount(&server)
+            .await;
+        let sprig = sprig_for(&server).await;
+        let histogram = async || {
+            let request = HeapHistogramRequest {
+                query: None,
+                app: None,
+            };
+            sprig.heap_histogram(Parameters(request)).await.unwrap()
+        };
+        assert!(!histogram().await.contains("since the last call"));
+        assert!(histogram().await.contains("since the last call"));
     }
 }

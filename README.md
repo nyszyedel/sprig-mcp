@@ -30,6 +30,7 @@ A single binary, no JVM or Node.js needed.
 | `startup` | `/startup` | Why does the application start slowly, which beans take long to create? |
 | `dependencies` | `/sbom/application` | Which version of a library runs, and which dependency brings it in? |
 | `thread_dump` | `/threaddump` | Why does the application hang: which threads are deadlocked or wait for which lock? |
+| `heap_histogram` | `/heapdump` | Which classes fill the memory, and which grew since the last call? Only with `--allow-heap-dump` |
 | `caches` | `/caches` | Which caches exist and which cache manager and store do they use? |
 | `security` | `/securityfilterchains` | Which filter chains and authorization rules exist, which chains are never reached, which method security annotations are not checked? |
 | `simulate_request` | `/securityfilterchains/{path}` | Which chain handles a request and is it granted for these roles? |
@@ -52,6 +53,7 @@ sprig-mcp runs next to your MCP client and talks to the application only over it
 - What is configured differently in staging and production?
 - Does the application contain a vulnerable version of `jackson-databind`?
 - Which beans make the application start slowly?
+- Is there a memory leak, and which class grows?
 - How many requests did `/api/orders` get and how slow were they?
 
 ## Requirements
@@ -197,6 +199,13 @@ claude mcp add sprig -e SPRIG_USERNAME=admin -e SPRIG_PASSWORD=secret -- sprig-m
 | `--http-token` | `SPRIG_HTTP_TOKEN` | Bearer token that HTTP clients have to send |
 
 All tools only read, unless sprig-mcp is started with `--allow-writes`. That adds `set_log_level`, which changes log levels in the running application until it restarts, and `evict_cache`, which clears a cache. If the application uses Spring Security, the Actuator endpoints also need CSRF protection disabled for POST and DELETE requests.
+
+`heap_histogram` is only offered with `--allow-heap-dump`, because the application pauses while it writes the heap dump. sprig-mcp counts the objects while it downloads the dump, does not store it and reports only class names and numbers. Spring Boot disables the endpoint by default:
+
+```properties
+management.endpoint.heapdump.access=unrestricted
+management.endpoints.web.exposure.include=...,heapdump
+```
 
 Property values are masked by default. To let the agent see them:
 

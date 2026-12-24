@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `config` shows the environment variable that overrides a property, before it reported the overridden value
+- `config` takes a list from the first property source that sets one, like Spring Boot does
 - `config` shows the default of a property that is not set, needs the `configprops` endpoint
 - `dependencies` tool for the library versions in the SBOM
 - `compare_config` tool for the differences between two applications

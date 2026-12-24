@@ -34,6 +34,24 @@ impl<'a> Source<'a> {
                 .map(|(_, property)| property)
         })
     }
+
+    fn sets_list(&self, list: &str) -> bool {
+        self.properties.keys().any(|name| {
+            name == list
+                || list_of(name) == Some(list)
+                || self.is_environment()
+                    && (sets(name, list) || element_variable(name, list).is_some())
+        })
+    }
+
+    /// The elements of a list that this source defines one by one.
+    fn elements(&self, list: &str) -> Option<String> {
+        let elements: Vec<String> = (0..)
+            .map_while(|index| self.get(&format!("{list}[{index}]")))
+            .map(value)
+            .collect();
+        (!elements.is_empty()).then(|| elements.join(","))
+    }
 }
 
 pub fn summarize(env: &Value, query: &str) -> Option<String> {
@@ -71,7 +89,10 @@ pub fn compare(left: (&str, &Value), right: (&str, &Value), query: &str) -> Stri
         .flatten()
         .filter(|source| !source.is_machine_specific())
         .flat_map(|source| source.properties.keys())
-        .map(String::as_str)
+        .map(|name| match list_of(name) {
+            Some(list) if name.ends_with(']') => list,
+            _ => name,
+        })
         .filter(|name| name.to_lowercase().contains(&needle))
         .collect();
     let mut masked = 0;
@@ -109,10 +130,13 @@ pub fn compare(left: (&str, &Value), right: (&str, &Value), query: &str) -> Stri
 }
 
 fn effective(name: &str, sources: &[Source]) -> Option<String> {
-    sources
+    let source = sources
         .iter()
-        .find_map(|source| source.get(name))
+        .find(|source| source.sets_list(list_of(name).unwrap_or(name)))?;
+    source
+        .get(name)
         .map(value)
+        .or_else(|| source.elements(name))
 }
 
 fn property_sources(env: &Value) -> Vec<Source<'_>> {
@@ -149,7 +173,11 @@ fn matching_names<'a>(sources: &[Source<'a>], query: &str) -> Vec<&'a str> {
                     .iter()
                     .any(|dash| variable.contains(&variable_name(query, dash)))
         })
-        .filter(|variable| !names.iter().any(|name| sets(variable, name)))
+        .filter(|variable| {
+            !names
+                .iter()
+                .any(|name| sets(variable, name) || element_variable(variable, name).is_some())
+        })
         .collect();
     names.extend(variables);
     names.sort_unstable();
@@ -163,6 +191,24 @@ fn sets(variable: &str, property: &str) -> bool {
     variable == variable_name(property, "") || variable == variable_name(property, "_")
 }
 
+/// The list that a property belongs to, e.g. shop.countries for shop.countries[0]. Spring Boot takes all elements of a list from the first source that sets one.
+fn list_of(name: &str) -> Option<&str> {
+    name.match_indices('[').find_map(|(start, _)| {
+        let (index, _) = name[start + 1..].split_once(']')?;
+        index.parse::<usize>().ok().map(|_| &name[..start])
+    })
+}
+
+/// Index of the list element that an environment variable sets, e.g. 0 for SHOP_COUNTRIES_0_ and shop.countries.
+fn element_variable(variable: &str, list: &str) -> Option<usize> {
+    ["", "_"].iter().find_map(|dash| {
+        let rest = variable
+            .strip_prefix(&variable_name(list, dash))?
+            .strip_prefix('_')?;
+        rest.split('_').next()?.parse().ok()
+    })
+}
+
 fn variable_name(property: &str, dash: &str) -> String {
     property
         .split(['.', '[', ']'])
@@ -174,17 +220,26 @@ fn variable_name(property: &str, dash: &str) -> String {
 }
 
 fn describe(name: &str, sources: &[Source]) -> String {
-    let mut definitions = sources
-        .iter()
-        .filter_map(|source| Some((source.name, source.get(name)?)));
-    let Some((source, property)) = definitions.next() else {
+    let mut definitions = sources.iter().filter_map(|source| {
+        let definition = match source.get(name) {
+            Some(property) => definition(source.name, property),
+            None => format!("{} (from {})", source.elements(name)?, source.name),
+        };
+        Some((source.name, definition))
+    });
+    let Some((source, first)) = definitions.next() else {
         return name.to_owned();
     };
-    let mut lines = vec![format!("{name} = {}", definition(source, property))];
-    lines.extend(
-        definitions
-            .map(|(source, property)| format!("  overrides {}", definition(source, property))),
-    );
+    let mut lines = vec![format!("{name} = {first}")];
+    lines.extend(definitions.map(|(_, definition)| format!("  overrides {definition}")));
+    let list_source =
+        list_of(name).and_then(|list| sources.iter().find(|source| source.sets_list(list)));
+    if let Some(winner) = list_source.filter(|winner| winner.name != source) {
+        lines.push(format!(
+            "  not used, all elements of the list come from {}",
+            winner.name
+        ));
+    }
     lines.join("\n")
 }
 
@@ -322,5 +377,64 @@ mod tests {
             compare(("a", &env()), ("b", &env()), "datasource"),
             "No different values in a and b.\n1 properties are masked in both and may differ. Set management.endpoint.env.show-values=always (or when-authorized) to compare them."
         );
+    }
+
+    fn env_with_list(variables: Value, list: Value) -> Value {
+        json!({ "propertySources": [
+            { "name": "systemEnvironment", "properties": variables },
+            { "name": "application.properties", "properties": list }
+        ] })
+    }
+
+    #[test]
+    fn a_list_in_the_environment_replaces_the_whole_list() {
+        let variables = json!({ "SHOP_COUNTRIES_0_": { "value": "FR" }, "SHOP_COUNTRIES_1_": { "value": "IT" } });
+        let env = env_with_list(
+            variables,
+            json!({ "shop.countries": { "value": "AT,DE,CH" } }),
+        );
+        assert_eq!(
+            summarize(&env, "shop.countries").unwrap(),
+            "shop.countries = FR,IT (from systemEnvironment)\n  \
+             overrides AT,DE,CH (from application.properties)"
+        );
+    }
+
+    #[test]
+    fn marks_list_elements_that_a_shorter_list_removes() {
+        let env = env_with_list(
+            json!({ "SHOP_COUNTRIES_0_": { "value": "FR" } }),
+            json!({ "shop.countries[0]": { "value": "AT" }, "shop.countries[1]": { "value": "DE" } }),
+        );
+        assert_eq!(
+            summarize(&env, "shop.countries[1]").unwrap(),
+            "shop.countries[1] = DE (from application.properties)\n  \
+             not used, all elements of the list come from systemEnvironment"
+        );
+    }
+
+    #[test]
+    fn compares_lists_however_they_are_written() {
+        let elements = env_with_list(
+            json!({}),
+            json!({ "shop.countries[0]": { "value": "AT" }, "shop.countries[1]": { "value": "DE" } }),
+        );
+        let joined =
+            |variables| env_with_list(variables, json!({ "shop.countries": { "value": "AT,DE" } }));
+        assert_eq!(
+            compare(("a", &elements), ("b", &joined(json!({}))), ""),
+            "No different values in a and b."
+        );
+        let overridden = joined(json!({ "SHOP_COUNTRIES_0_": { "value": "FR" } }));
+        assert_eq!(
+            compare(("a", &elements), ("b", &overridden), ""),
+            "shop.countries\n  a: AT,DE\n  b: FR"
+        );
+    }
+
+    #[test]
+    fn map_keys_are_not_list_elements() {
+        assert_eq!(list_of("shop.prices[a.b]"), None);
+        assert_eq!(list_of("shop.items[0].name"), Some("shop.items"));
     }
 }

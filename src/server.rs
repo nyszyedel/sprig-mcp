@@ -1,7 +1,7 @@
 use rmcp::{
     ServerHandler,
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
-    model::{Implementation, ServerCapabilities, ServerConfig},
+    model::{Implementation, ServerCapabilities, ServerConfig, ToolAnnotations},
     tool, tool_handler, tool_router,
 };
 use schemars::JsonSchema;
@@ -183,9 +183,20 @@ pub struct Sprig {
 impl Sprig {
     pub fn new(apps: Vec<App>, allow_writes: bool) -> Self {
         let mut tool_router = Self::tool_router();
+        for (name, route) in &mut tool_router.map {
+            let changes = WRITE_TOOLS.contains(&name.as_ref());
+            route.attr.annotations = Some(
+                ToolAnnotations::new()
+                    .read_only(!changes)
+                    .destructive(name == "evict_cache")
+                    .idempotent(true)
+                    .open_world(false),
+            );
+        }
         if !allow_writes {
-            tool_router.remove_route("set_log_level");
-            tool_router.remove_route("evict_cache");
+            for tool in WRITE_TOOLS {
+                tool_router.remove_route(tool);
+            }
         }
         if apps.len() < 2 {
             tool_router.remove_route("compare_config");
@@ -605,6 +616,9 @@ impl ServerHandler for Sprig {
 
 const LOG_BYTES: usize = 256 * 1024;
 
+/// Tools that change the running application.
+const WRITE_TOOLS: [&str; 2] = ["set_log_level", "evict_cache"];
+
 const LEVELS: [&str; 6] = ["TRACE", "DEBUG", "INFO", "WARN", "ERROR", "OFF"];
 
 fn select<'a>(apps: &'a [App], name: Option<&str>) -> Result<&'a App, String> {
@@ -702,7 +716,7 @@ mod tests {
 
     #[test]
     fn offers_write_tools_only_when_allowed() {
-        for tool in ["set_log_level", "evict_cache"] {
+        for tool in WRITE_TOOLS {
             assert!(!Sprig::new(apps(), false).tool_router.has_route(tool));
             assert!(Sprig::new(apps(), true).tool_router.has_route(tool));
         }
@@ -925,5 +939,15 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(error, "Pass an application other than 'orders'.");
+    }
+
+    #[test]
+    fn tells_clients_which_tools_change_the_application() {
+        let sprig = Sprig::new(apps(), true);
+        for tool in sprig.tool_router.list_all() {
+            let read_only = tool.annotations.unwrap().read_only_hint;
+            let changes = WRITE_TOOLS.contains(&tool.name.as_ref());
+            assert_eq!(read_only, Some(!changes), "{}", tool.name);
+        }
     }
 }

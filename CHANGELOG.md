@@ -7,6 +7,7 @@
 - `config` shows the default of a property that is not set, needs the `configprops` endpoint
 - `dependencies` tool for the library versions in the SBOM
 - `compare_config` tool for the differences between two applications
+- Tools tell the client whether they only read, so it can run them without asking
 
 ## 0.5.0
 

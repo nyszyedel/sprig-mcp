@@ -1,6 +1,7 @@
 mod actuator;
 mod beans;
 mod caches;
+mod check;
 mod conditions;
 mod config;
 mod configprops;
@@ -93,6 +94,10 @@ struct Args {
         value_parser = clap::value_parser!(u64).range(1..)
     )]
     timeout: u64,
+
+    /// Print which tools work for the configured applications and exit.
+    #[arg(long, conflicts_with = "http")]
+    check: bool,
 
     /// Allow tools that change the running application: set_log_level and evict_cache.
     #[arg(long)]
@@ -202,7 +207,12 @@ async fn main() -> Result<()> {
     let http = args.http;
     let allowed_hosts = args.allowed_host.clone();
     let token = args.http_token.clone();
-    let sprig = Sprig::new(args.apps()?, permissions);
+    let only_check = args.check;
+    let apps = args.apps()?;
+    if only_check {
+        return check::run(&apps).await;
+    }
+    let sprig = Sprig::new(apps, permissions);
     match http {
         Some(addr) => http::serve(sprig, addr, allowed_hosts, token).await,
         None => {

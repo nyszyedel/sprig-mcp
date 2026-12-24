@@ -52,6 +52,27 @@ impl Actuator {
         self.get_with(endpoint, &[], &[]).await
     }
 
+    /// The links to all exposed endpoints.
+    pub async fn index(&self) -> Result<Value> {
+        let url = Url::parse(&self.base_url)
+            .with_context(|| format!("'{}' is not a valid URL", self.base_url))?;
+        let request = self.http.get(url.clone());
+        let response = self
+            .send(request, &url, "discovery", self.timeout)
+            .await
+            .map_err(|error| {
+                if error.to_string().contains("404") {
+                    anyhow!("{url} returned 404. Is it the base URL of the Actuator endpoints?")
+                } else {
+                    error
+                }
+            })?;
+        response
+            .json()
+            .await
+            .with_context(|| format!("{url} did not return JSON"))
+    }
+
     pub async fn get_with(
         &self,
         endpoint: &str,
@@ -457,5 +478,29 @@ mod tests {
             .with_timeout(Duration::from_secs(1));
         let error = actuator.get("health").await.unwrap_err();
         assert!(error.to_string().ends_with("did not answer within 1 s"));
+    }
+
+    #[tokio::test]
+    async fn reads_the_index_without_a_trailing_slash() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/actuator"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "_links": {} })))
+            .mount(&server)
+            .await;
+        let index = async |base: &str| {
+            Actuator::new(&format!("{}{base}", server.uri()), Auth::None)
+                .unwrap()
+                .index()
+                .await
+        };
+        assert_eq!(index("/actuator/").await.unwrap(), json!({ "_links": {} }));
+        assert!(
+            index("/api")
+                .await
+                .unwrap_err()
+                .to_string()
+                .ends_with("Is it the base URL of the Actuator endpoints?")
+        );
     }
 }

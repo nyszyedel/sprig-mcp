@@ -93,7 +93,13 @@ Add it to Claude Code:
 claude mcp add sprig -- sprig-mcp --url http://localhost:8080/actuator
 ```
 
-Or to any other MCP client, for example Cursor's `mcp.json`:
+To see first which tools work with your application and what the others need:
+
+```bash
+sprig-mcp --check --url http://localhost:8080/actuator
+```
+
+Or add it to any other MCP client, for example Cursor's `mcp.json`:
 
 ```json
 {

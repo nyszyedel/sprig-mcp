@@ -77,7 +77,12 @@ fn matching_names<'a>(sources: &[Source<'a>], query: &str) -> Vec<&'a str> {
         .iter()
         .flat_map(|source| source.properties.keys())
         .map(String::as_str)
-        .filter(|variable| variable.to_lowercase().contains(&needle))
+        .filter(|variable| {
+            variable.to_lowercase().contains(&needle)
+                || ["", "_"]
+                    .iter()
+                    .any(|dash| variable.contains(&variable_name(query, dash)))
+        })
         .filter(|variable| !names.iter().any(|name| sets(variable, name)))
         .collect();
     names.extend(variables);
@@ -202,5 +207,15 @@ mod tests {
             let env = env_with_variables(json!({ variable: { "value": "FR" } }));
             assert!(summarize(&env, "countries").starts_with("shop.countries[0] = FR"));
         }
+    }
+
+    #[test]
+    fn finds_environment_variables_by_property_name() {
+        let env =
+            env_with_variables(json!({ "SPRING_DATASOURCE_URL": { "value": "jdbc:h2:mem:" } }));
+        assert_eq!(
+            summarize(&env, "spring.datasource.url"),
+            "SPRING_DATASOURCE_URL = jdbc:h2:mem: (from systemEnvironment)"
+        );
     }
 }

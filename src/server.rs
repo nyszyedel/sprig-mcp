@@ -16,8 +16,8 @@ use serde_json::Value;
 
 use crate::{
     actuator::Actuator, beans, caches, conditions, config, configprops, dependencies, diagnosis,
-    health, heap, httpexchanges, info, logfile, loggers, mappings, metrics, migrations, request,
-    scheduledtasks, security, startup, threaddump,
+    health, heap, httpexchanges, info, logfile, loggers, mappings, metrics, migrations, quartz,
+    request, scheduledtasks, security, startup, threaddump,
 };
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -113,6 +113,14 @@ pub struct SetLogLevelRequest {
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct ScheduledTasksRequest {
     /// Part of the scheduled method, e.g. "ReportJob" or "cleanup". Without it, all scheduled tasks are listed.
+    query: Option<String>,
+    /// Name of the application to inspect. Only needed when several are configured, see the server instructions.
+    app: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct QuartzJobsRequest {
+    /// Part of the job's name, group or class, e.g. "report". Without it, all jobs are listed.
     query: Option<String>,
     /// Name of the application to inspect. Only needed when several are configured, see the server instructions.
     app: Option<String>,
@@ -488,6 +496,20 @@ impl Sprig {
         self.fetch(request.app.clone(), "scheduledtasks", |value| {
             scheduledtasks::summarize(value, request.query.as_deref())
         })
+        .await
+    }
+
+    #[tool(
+        description = "Quartz jobs with their triggers: cron expression or interval, next and last run and whether a trigger is paused or failed. For @Scheduled methods use scheduled_tasks."
+    )]
+    async fn quartz_jobs(
+        &self,
+        Parameters(request): Parameters<QuartzJobsRequest>,
+    ) -> Result<String, String> {
+        quartz::jobs(
+            self.actuator(request.app.as_deref())?,
+            request.query.as_deref(),
+        )
         .await
     }
 

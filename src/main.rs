@@ -18,6 +18,7 @@ mod loggers;
 mod mappings;
 mod metrics;
 mod migrations;
+mod quartz;
 mod request;
 mod scheduledtasks;
 mod security;

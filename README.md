@@ -24,6 +24,7 @@ A single binary, no JVM or Node.js needed.
 | `metrics` | `/metrics` | Which metrics exist and what are their current values? |
 | `loggers` | `/loggers` | Which log level does a logger have and is it configured or inherited? |
 | `scheduled_tasks` | `/scheduledtasks` | When does a scheduled job run and did its last run fail? |
+| `quartz_jobs` | `/quartz` | Which Quartz jobs exist, when do they run and is a trigger paused? |
 | `http_exchanges` | `/httpexchanges` | Which recent requests failed or were slow? |
 | `migrations` | `/flyway`, `/liquibase` | Which schema version is the database on and which migrations are pending? |
 | `logfile` | `/logfile` | What did the application log last, and which lines mention an error or class? |
@@ -180,7 +181,7 @@ services:
 The application needs the endpoints exposed, for example in `application.properties`:
 
 ```properties
-management.endpoints.web.exposure.include=health,info,mappings,beans,env,configprops,conditions,metrics,loggers,scheduledtasks,caches,threaddump,startup,sbom,httpexchanges,logfile,flyway,liquibase,securityfilterchains
+management.endpoints.web.exposure.include=health,info,mappings,beans,env,configprops,conditions,metrics,loggers,scheduledtasks,quartz,caches,threaddump,startup,sbom,httpexchanges,logfile,flyway,liquibase,securityfilterchains
 ```
 
 If the Actuator endpoints are secured, pass credentials as environment variables, so they do not show up in the process list:

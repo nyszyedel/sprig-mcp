@@ -9,9 +9,9 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::{
-    actuator::Actuator, beans, caches, conditions, config, configprops, health, httpexchanges,
-    info, logfile, loggers, mappings, metrics, migrations, scheduledtasks, security, startup,
-    threaddump,
+    actuator::Actuator, beans, caches, conditions, config, configprops, dependencies, health,
+    httpexchanges, info, logfile, loggers, mappings, metrics, migrations, scheduledtasks, security,
+    startup, threaddump,
 };
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -143,6 +143,14 @@ pub struct HttpExchangesRequest {
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct ConfigRequest {
     /// Full property name or part of it, e.g. "server.port" or "datasource".
+    query: String,
+    /// Name of the application to inspect. Only needed when several are configured, see the server instructions.
+    app: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct DependenciesRequest {
+    /// Part of the group, name or version of a library, e.g. "jackson-databind" or "org.apache.tomcat".
     query: String,
     /// Name of the application to inspect. Only needed when several are configured, see the server instructions.
     app: Option<String>,
@@ -465,6 +473,20 @@ impl Sprig {
     }
 
     #[tool(
+        description = "Libraries the running application contains whose group, name or version contains the query, with the exact version and the dependency that brings them in, e.g. to check whether it is affected by a vulnerability. Needs an SBOM in the application."
+    )]
+    async fn dependencies(
+        &self,
+        Parameters(request): Parameters<DependenciesRequest>,
+    ) -> Result<String, String> {
+        self.actuator(request.app.as_deref())?
+            .get_with("sbom", &["application"], &[])
+            .await
+            .map(|sbom| dependencies::summarize(&sbom, &request.query))
+            .map_err(|error| sbom_hint(format!("{error:#}")))
+    }
+
+    #[tool(
         description = "Thread dump of the running application, for when it hangs or is slow: deadlocks, blocked and waiting threads grouped by the lock they wait for, the thread holding it and where in the code each thread waits."
     )]
     async fn thread_dump(
@@ -622,6 +644,16 @@ fn startup_hint(error: String) -> String {
     if error.contains("404") {
         format!(
             "{error} The endpoint only exists when the application records its start: call setApplicationStartup(new BufferingApplicationStartup(2048)) on the SpringApplication before run()."
+        )
+    } else {
+        error
+    }
+}
+
+fn sbom_hint(error: String) -> String {
+    if error.contains("404") {
+        format!(
+            "{error} The endpoint only exists when the build adds an SBOM to the application: apply the CycloneDX plugin for Maven or Gradle, Spring Boot configures it."
         )
     } else {
         error
@@ -814,5 +846,20 @@ mod tests {
             config_answer(&server).await,
             "No property name contains 'server.shutdown'. Expose the 'configprops' endpoint to see default values."
         );
+    }
+
+    #[tokio::test]
+    async fn explains_how_to_get_an_sbom() {
+        let server = wiremock::MockServer::start().await;
+        let request = DependenciesRequest {
+            query: "log4j".to_owned(),
+            app: None,
+        };
+        let error = sprig_for(&server)
+            .await
+            .dependencies(Parameters(request))
+            .await
+            .unwrap_err();
+        assert!(error.contains("apply the CycloneDX plugin"));
     }
 }

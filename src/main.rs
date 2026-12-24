@@ -4,6 +4,7 @@ mod caches;
 mod conditions;
 mod config;
 mod configprops;
+mod dependencies;
 mod duration;
 mod health;
 mod http;

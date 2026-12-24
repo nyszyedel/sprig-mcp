@@ -72,8 +72,8 @@ impl Sprig {
     async fn security_review(&self) -> Vec<PromptMessage> {
         user(
             "Review the Spring Security setup of the running application.\n\n\
-             1. Call `security` for the filter chains, chains that are never reached and annotations that are not checked.\n\
-             2. Call `mappings` and use `simulate_request` without roles for every endpoint that reads or changes data, and with a normal role for admin endpoints.\n\
+             1. Call `security` for the filter chains, chains that are never reached, annotations that are not checked and the endpoints an anonymous user can call.\n\
+             2. If it does not list open endpoints, call `mappings` and use `simulate_request` without roles for every endpoint that reads or changes data. Use it with a normal role for admin endpoints in any case.\n\
              3. Call `vulnerabilities` if it is available.\n\n\
              List endpoints that are open or too open, the most critical first, with the rule that causes it and the change you suggest."
                 .to_owned(),

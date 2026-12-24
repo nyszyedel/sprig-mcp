@@ -8,6 +8,8 @@ use anyhow::{Context, Result, bail};
 const OBJECT_HEADER: u64 = 12;
 const ARRAY_HEADER: u64 = 16;
 const REFERENCE: u64 = 4;
+/// Keeps a damaged dump with a class that is its own ancestor from running forever.
+const MAX_ANCESTORS: usize = 1000;
 const PRIMITIVES: [(&str, u64); 8] = [
     ("boolean[]", 1),
     ("char[]", 2),
@@ -219,7 +221,8 @@ impl<R: Read> Dump<R> {
     fn instance_size(&self, class: u64) -> u64 {
         let mut fields = 0;
         let mut current = self.classes.get(&class);
-        while let Some(class) = current {
+        for _ in 0..MAX_ANCESTORS {
+            let Some(class) = current else { break };
             fields += class.fields;
             current = self.classes.get(&class.parent);
         }
@@ -434,5 +437,19 @@ pub mod tests {
         assert_eq!(readable("java/util/Map$Entry"), "java.util.Map$Entry");
         assert_eq!(readable("[[Ljava/lang/String;"), "java.lang.String[][]");
         assert_eq!(readable("[[I"), "int[][]");
+    }
+
+    #[test]
+    fn survives_a_class_that_extends_itself() {
+        let segment = [class_dump(10, 10, &[]), instance(10)].concat();
+        let dump = [
+            b"JAVA PROFILE 1.0.2\0".to_vec(),
+            vec![0, 0, 0, 8],
+            vec![0; 8],
+            class(10, "demo/Loop"),
+            record(0x1C, &segment),
+        ]
+        .concat();
+        assert_eq!(histogram(dump.as_slice()).unwrap()["demo.Loop"].objects, 1);
     }
 }

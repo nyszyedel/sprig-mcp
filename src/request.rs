@@ -125,7 +125,10 @@ async fn history(actuator: &Actuator, method: &str, pattern: &str) -> String {
         .await;
     match metric {
         Ok(metric) => past_requests(&metric),
-        Err(_) => "So far: no such request reached the handler".to_owned(),
+        Err(_) if actuator.get("metrics").await.is_ok() => {
+            "So far: no such request reached the handler".to_owned()
+        }
+        Err(_) => "So far: unknown, needs the metrics endpoint".to_owned(),
     }
 }
 
@@ -364,6 +367,24 @@ mod tests {
              Security: DELETE /admin/users/bob by a user with ROLE_USER: GRANTED\n  handled by #0 api for any request\n\
              CSRF: the chain checks CSRF tokens, a DELETE request without one is rejected with 403 even if access is granted, unless the chain ignores this path\n\
              So far: 4 requests, 50 ms on average, status 403"
+        );
+    }
+
+    #[tokio::test]
+    async fn tells_missing_metrics_from_missing_requests() {
+        let server = MockServer::start().await;
+        let actuator = Actuator::new(&format!("{}/actuator", server.uri()), Auth::None).unwrap();
+        assert_eq!(
+            history(&actuator, "GET", "/orders").await,
+            "So far: unknown, needs the metrics endpoint"
+        );
+        Mock::given(path("/actuator/metrics"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "names": [] })))
+            .mount(&server)
+            .await;
+        assert_eq!(
+            history(&actuator, "GET", "/orders").await,
+            "So far: no such request reached the handler"
         );
     }
 }

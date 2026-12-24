@@ -32,12 +32,6 @@ impl Osv {
     /// Known vulnerabilities of the libraries, the most severe first.
     pub async fn report(&self, libraries: &[Library]) -> Result<String> {
         let affected = self.affected(libraries).await?;
-        if affected.is_empty() {
-            return Ok(format!(
-                "osv.dev knows no vulnerability of the {} libraries.",
-                libraries.len()
-            ));
-        }
         let mut details = JoinSet::new();
         for id in affected.keys() {
             let (osv, id) = (self.clone(), id.clone());
@@ -46,10 +40,19 @@ impl Osv {
         let mut found = Vec::new();
         while let Some(vulnerability) = details.join_next().await {
             let vulnerability = vulnerability??;
+            if vulnerability["withdrawn"].is_string() {
+                continue;
+            }
             let id = vulnerability["id"].as_str().unwrap_or_default();
             for library in affected.get(id).into_iter().flatten() {
                 found.push((severity(&vulnerability), describe(&vulnerability, library)));
             }
+        }
+        if found.is_empty() {
+            return Ok(format!(
+                "osv.dev knows no vulnerability of the {} libraries.",
+                libraries.len()
+            ));
         }
         found.sort();
         let total = found.len();
@@ -199,7 +202,11 @@ pub mod tests {
         for (endpoint, body) in [
             (
                 "/v1/querybatch",
-                json!({ "results": [{ "vulns": [{ "id": "GHSA-1" }, { "id": "GHSA-2" }] }, {}] }),
+                json!({ "results": [{ "vulns": [{ "id": "GHSA-1" }, { "id": "GHSA-2" }, { "id": "GHSA-3" }] }, {}] }),
+            ),
+            (
+                "/v1/vulns/GHSA-3",
+                json!({ "id": "GHSA-3", "summary": "Reported by mistake", "withdrawn": "2026-01-01T00:00:00Z" }),
             ),
             (
                 "/v1/vulns/GHSA-1",

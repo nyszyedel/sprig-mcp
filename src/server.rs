@@ -367,7 +367,7 @@ impl Sprig {
     }
 
     #[tool(
-        description = "Spring Security setup: filter chains in the order they are tried with their authorization rules, chains that are never reached because an earlier chain matches first, and methods secured by annotations, including annotations that are silently not checked. Needs spring-security-inspector in the application."
+        description = "Spring Security setup: filter chains in the order they are tried with their authorization rules, chains that are never reached because an earlier chain matches first, methods secured by annotations, including annotations that are silently not checked, and the endpoints an anonymous user can call. Needs spring-security-inspector in the application."
     )]
     async fn security(
         &self,

@@ -14,6 +14,7 @@
 - `dependencies` tool for the library versions in the SBOM
 - `compare_config` tool for the differences between two applications
 - Prompts `troubleshoot`, `failing_request`, `memory_leak` and `security_review`
+- `security` lists the endpoints an anonymous user can call and `simulate_request` names the rule that decides, both need spring-security-inspector 1.0
 - `--check` prints which tools work with an application and what the others need
 - Tools tell the client whether they only read, so it can run them without asking
 

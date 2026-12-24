@@ -1,5 +1,19 @@
 use serde_json::Value;
 
+const OPEN_ENDPOINTS: usize = 40;
+/// Actuator endpoints that reveal secrets or change the application.
+const SENSITIVE: [&str; 9] = [
+    "configprops",
+    "env",
+    "heapdump",
+    "httpexchanges",
+    "logfile",
+    "loggers",
+    "sessions",
+    "shutdown",
+    "threaddump",
+];
+
 pub fn summarize(report: &Value) -> String {
     let mut sections = vec![chains(&report["chains"])];
     let shadowed = items(&report["shadowed"]);
@@ -24,7 +38,38 @@ pub fn summarize(report: &Value) -> String {
                 .join("\n")
         ));
     }
+    let open: Vec<String> = open_endpoints(report)
+        .map(|endpoint| {
+            format!(
+                "  {} {} ({}) -> {}",
+                text(&endpoint["method"]),
+                text(&endpoint["pattern"]),
+                text(&endpoint["access"]),
+                text(&endpoint["handler"])
+            )
+        })
+        .collect();
+    if !open.is_empty() {
+        let more = open.len().saturating_sub(OPEN_ENDPOINTS);
+        let mut section = format!(
+            "Endpoints an anonymous user can call, {} of {}:\n{}",
+            open.len(),
+            items(&report["endpoints"]).len(),
+            open[..open.len() - more].join("\n")
+        );
+        if more > 0 {
+            section.push_str(&format!("\n  ... and {more} more"));
+        }
+        sections.push(section);
+    }
     sections.join("\n\n")
+}
+
+/// Endpoints as reported by spring-security-inspector 1.0 and later.
+fn open_endpoints(report: &Value) -> impl Iterator<Item = &Value> {
+    items(&report["endpoints"])
+        .iter()
+        .filter(|endpoint| endpoint["open"] == true)
 }
 
 pub fn simulation(result: &Value) -> String {
@@ -50,7 +95,12 @@ pub fn simulation(result: &Value) -> String {
         format!("{request}: {outcome}"),
         format!("  handled by {}", chain_name(chain)),
     ];
-    lines.extend(rules(chain));
+    let rule = &result["rule"];
+    if rule.is_null() {
+        lines.extend(rules(chain));
+    } else {
+        lines.push(format!("  because of {}", self::rule(rule)));
+    }
     if let Some(decision) = result["decision"].as_str() {
         lines.push(format!("  decision: {decision}"));
     }
@@ -92,14 +142,16 @@ fn chain_name(chain: &Value) -> String {
 fn rules(chain: &Value) -> Vec<String> {
     items(&chain["authorizationRules"])
         .iter()
-        .map(|rule| {
-            format!(
-                "  {} -> {}",
-                text(&rule["requestMatcher"]),
-                text(&rule["access"])
-            )
-        })
+        .map(|rule| format!("  {}", self::rule(rule)))
         .collect()
+}
+
+fn rule(rule: &Value) -> String {
+    format!(
+        "{} -> {}",
+        text(&rule["requestMatcher"]),
+        text(&rule["access"])
+    )
 }
 
 fn shadowed_chain(entry: &Value) -> String {
@@ -139,7 +191,7 @@ fn text(value: &Value) -> &str {
     value.as_str().unwrap_or("?")
 }
 
-/// Chains that are never reached and annotations that are not checked.
+/// Chains that are never reached, annotations that are not checked and sensitive Actuator endpoints without protection.
 pub fn problems(report: &Value) -> Vec<String> {
     let ignored = items(&report["securedMethods"])
         .iter()
@@ -152,10 +204,24 @@ pub fn problems(report: &Value) -> Vec<String> {
                 text(&method["method"])
             )
         });
+    let exposed: Vec<&str> = SENSITIVE
+        .into_iter()
+        .filter(|id| {
+            let handler = format!("Actuator web endpoint '{id}'");
+            open_endpoints(report).any(|endpoint| endpoint["handler"] == handler.as_str())
+        })
+        .collect();
+    let exposed = (!exposed.is_empty()).then(|| {
+        format!(
+            "anonymous users can call the Actuator endpoints {}",
+            exposed.join(", ")
+        )
+    });
     items(&report["shadowed"])
         .iter()
         .map(shadowed_chain)
         .chain(ignored)
+        .chain(exposed)
         .collect()
 }
 
@@ -283,6 +349,40 @@ mod tests {
                 "#1 admin for /api/admin/** is never reached for /api/admin/**: #0 api for /api/** matches these requests first.",
                 "@Secured on orders.cancel() is not checked, this kind of method security is not enabled"
             ]
+        );
+    }
+
+    #[test]
+    fn lists_open_endpoints() {
+        let endpoint = |pattern: &str, handler: &str, open: bool| json!({ "method": "GET", "pattern": pattern, "handler": handler, "access": "permitAll", "open": open });
+        let report = json!({ "chains": [], "endpoints": [
+            endpoint("/actuator/env", "Actuator web endpoint 'env'", true),
+            endpoint("/actuator/health", "Actuator web endpoint 'health'", true),
+            endpoint("/orders", "Orders#list()", false)
+        ] });
+        assert!(summarize(&report).ends_with(
+            "Endpoints an anonymous user can call, 2 of 3:\n  \
+             GET /actuator/env (permitAll) -> Actuator web endpoint 'env'\n  \
+             GET /actuator/health (permitAll) -> Actuator web endpoint 'health'"
+        ));
+        assert_eq!(
+            problems(&report),
+            ["anonymous users can call the Actuator endpoints env"]
+        );
+    }
+
+    #[test]
+    fn names_the_rule_that_decides() {
+        let result = json!({
+            "method": "GET", "path": "/orders", "authorities": [], "granted": false,
+            "chain": { "order": 0, "requestMatcher": "any request", "authorizationRules": [{}, {}] },
+            "rule": { "requestMatcher": "PathPattern [/orders/**]", "access": "authenticated" }
+        });
+        assert_eq!(
+            simulation(&result),
+            "GET /orders by an anonymous user: DENIED\n  \
+             handled by #0 for any request\n  \
+             because of PathPattern [/orders/**] -> authenticated"
         );
     }
 }

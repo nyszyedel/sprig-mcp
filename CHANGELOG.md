@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `config` shows the environment variable that overrides a property, before it reported the overridden value
+- `config` shows the default of a property that is not set, needs the `configprops` endpoint
+- `dependencies` tool for the library versions in the SBOM
+- `compare_config` tool for the differences between two applications
+
 ## 0.5.0
 
 - `--config sprig.toml` to list applications with their own credentials

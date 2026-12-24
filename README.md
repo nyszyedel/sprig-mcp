@@ -21,7 +21,7 @@ A single binary, no JVM or Node.js needed.
 | `config` | `/env` | Which value does a property have, where does it come from and what does it override? What is the default if nothing sets it? |
 | `compare_config` | `/env` | Which properties differ between two applications, e.g. staging and production? Only with several `--app` |
 | `conditions` | `/conditions` | Why is an auto-configuration or bean method active or not? |
-| `metrics` | `/metrics` | Which metrics exist and what are their current values? |
+| `metrics` | `/metrics` | Which metrics exist, what are their current values and how fast do they change? |
 | `loggers` | `/loggers` | Which log level does a logger have and is it configured or inherited? |
 | `scheduled_tasks` | `/scheduledtasks` | When does a scheduled job run and did its last run fail? |
 | `quartz_jobs` | `/quartz` | Which Quartz jobs exist, when do they run and is a trigger paused? |

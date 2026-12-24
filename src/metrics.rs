@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use serde_json::Value;
 
 pub fn names(list: &Value) -> Vec<&str> {
@@ -66,6 +68,41 @@ pub fn detail(metric: &Value) -> String {
     lines.join("\n")
 }
 
+/// How the measurements changed between two readings.
+pub fn change(first: &Value, second: &Value, elapsed: Duration) -> String {
+    let seconds = elapsed.as_secs_f64();
+    let unit = second["baseUnit"].as_str();
+    let mut lines = vec![format!(
+        "{}{} within {seconds:.1} s",
+        second["name"].as_str().unwrap_or("?"),
+        unit.map(|unit| format!(" ({unit})")).unwrap_or_default()
+    )];
+    for after in second["measurements"].as_array().into_iter().flatten() {
+        let statistic = after["statistic"].as_str().unwrap_or("?");
+        let before = first["measurements"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|before| before["statistic"] == after["statistic"]);
+        let (Some(from), Some(to)) = (
+            before.and_then(|before| before["value"].as_f64()),
+            after["value"].as_f64(),
+        ) else {
+            continue;
+        };
+        let mut line = format!("  {statistic} = {from} -> {to}");
+        if from == to {
+            line.push_str(", unchanged");
+        } else if ["COUNT", "TOTAL", "TOTAL_TIME"].contains(&statistic) {
+            line.push_str(&format!(", {:+.2} per second", (to - from) / seconds));
+        } else {
+            line.push_str(&format!(", {:+}", to - from));
+        }
+        lines.push(line);
+    }
+    lines.join("\n")
+}
+
 fn number(value: &Value) -> String {
     match value.as_f64() {
         Some(number) => number.to_string(),
@@ -112,6 +149,28 @@ mod tests {
              VALUE = 41786416\n\
              Tags to narrow it down, e.g. \"name:value\":\n  \
              area: heap, nonheap"
+        );
+    }
+
+    #[test]
+    fn shows_rates_for_counters_and_differences_for_gauges() {
+        let reading = |count: f64, max: f64, active: f64| {
+            json!({ "name": "http.server.requests", "baseUnit": "seconds", "measurements": [
+                { "statistic": "COUNT", "value": count },
+                { "statistic": "MAX", "value": max },
+                { "statistic": "VALUE", "value": active }
+            ] })
+        };
+        assert_eq!(
+            change(
+                &reading(100.0, 0.5, 8.0),
+                &reading(125.0, 0.5, 3.0),
+                Duration::from_secs(10)
+            ),
+            "http.server.requests (seconds) within 10.0 s\n  \
+             COUNT = 100 -> 125, +2.50 per second\n  \
+             MAX = 0.5 -> 0.5, unchanged\n  \
+             VALUE = 8 -> 3, -5"
         );
     }
 }

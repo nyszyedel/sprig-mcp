@@ -1,7 +1,7 @@
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use rmcp::{
@@ -73,6 +73,8 @@ pub struct MetricsRequest {
     name: Option<String>,
     /// Tags to narrow an exact metric down, each as "name:value", e.g. ["area:heap"].
     tags: Option<Vec<String>>,
+    /// Watch an exact metric for this many seconds, at most 20, to see how much it changes, e.g. requests per second.
+    seconds: Option<u64>,
     /// Name of the application to inspect. Only needed when several are configured, see the server instructions.
     app: Option<String>,
 }
@@ -190,6 +192,9 @@ pub struct CompareConfigRequest {
     /// Name of the first application, the default one if absent.
     app: Option<String>,
 }
+
+/// Longest time to watch a metric, clients give up on tools that take much longer.
+const MAX_WATCH: u64 = 20;
 
 #[derive(Debug, Clone)]
 pub struct App {
@@ -440,10 +445,9 @@ impl Sprig {
         };
         let tags = request.tags.unwrap_or_default();
         let query: Vec<(&str, &str)> = tags.iter().map(|tag| ("tag", tag.as_str())).collect();
-        actuator
+        let first = actuator
             .get_with("metrics", &[name], &query)
             .await
-            .map(|value| metrics::detail(&value))
             .map_err(|error| {
                 let error = format!("{error:#}");
                 if tags.is_empty() || !error.contains("404") {
@@ -451,7 +455,17 @@ impl Sprig {
                 } else {
                     format!("{name} has no measurements for the tags {tags:?}. Call it without tags to see the available tag values.")
                 }
-            })
+            })?;
+        let Some(seconds) = request.seconds else {
+            return Ok(metrics::detail(&first));
+        };
+        let start = Instant::now();
+        tokio::time::sleep(Duration::from_secs(seconds.clamp(1, MAX_WATCH))).await;
+        let second = actuator
+            .get_with("metrics", &[name], &query)
+            .await
+            .map_err(|error| format!("{error:#}"))?;
+        Ok(metrics::change(&first, &second, start.elapsed()))
     }
 
     #[tool(

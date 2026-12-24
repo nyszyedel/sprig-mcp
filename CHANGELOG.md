@@ -15,6 +15,7 @@
 - `compare_config` tool for the differences between two applications
 - Prompts `troubleshoot`, `failing_request`, `memory_leak` and `security_review`
 - `security` lists the endpoints an anonymous user can call and `simulate_request` names the rule that decides, both need spring-security-inspector 1.0
+- `metrics` can watch a metric for some seconds and reports the change, e.g. requests per second
 - `--check` prints which tools work with an application and what the others need
 - Tools tell the client whether they only read, so it can run them without asking
 

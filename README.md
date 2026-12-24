@@ -42,6 +42,17 @@ A single binary, no JVM or Node.js needed.
 
 `security` and `simulate_request` need [spring-security-inspector](https://github.com/nyszyedel/spring-security-inspector) in the application, `explain_request` shows more with it. `http_exchanges` needs an `HttpExchangeRepository` bean, e.g. `InMemoryHttpExchangeRepository`, otherwise Spring Boot does not record requests. `startup` needs a `BufferingApplicationStartup` on the `SpringApplication`. `dependencies` needs an SBOM, which Spring Boot packages when the build applies the CycloneDX plugin. `logfile` needs `logging.file.name` or `logging.file.path`, and passes log lines to the agent as they are, so check that the log contains no secrets.
 
+## Prompts
+
+MCP clients offer these as commands, in Claude Code for example `/mcp__sprig__troubleshoot`:
+
+| Prompt | What it does |
+|---|---|
+| `troubleshoot` | Finds out what is wrong with the application, starting with `diagnose` |
+| `failing_request` | Finds out why a request fails, e.g. `/mcp__sprig__failing_request POST /api/orders` |
+| `memory_leak` | Compares heap histograms to find the class that grows |
+| `security_review` | Looks for open endpoints, unreachable filter chains and unchecked annotations |
+
 ## How it works
 
 sprig-mcp runs next to your MCP client and talks to the application only over its Actuator HTTP endpoints. Nothing else is contacted, unless you start it with `--osv`. It turns each JSON response into a short text summary, so the agent gets the relevant lines instead of thousands of beans or properties.

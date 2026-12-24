@@ -6,9 +6,12 @@ use std::{
 
 use rmcp::{
     ServerHandler,
-    handler::server::{router::tool::ToolRouter, wrapper::Parameters},
+    handler::server::{
+        router::{prompt::PromptRouter, tool::ToolRouter},
+        wrapper::Parameters,
+    },
     model::{Implementation, ServerCapabilities, ServerConfig, ToolAnnotations},
-    tool, tool_handler, tool_router,
+    prompt_handler, tool, tool_handler, tool_router,
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -199,6 +202,7 @@ pub struct App {
 pub struct Sprig {
     apps: Vec<App>,
     tool_router: ToolRouter<Self>,
+    prompt_router: PromptRouter<Self>,
     /// The latest heap histogram of each application.
     heaps: Arc<Mutex<HashMap<String, heap::Snapshot>>>,
     osv: Osv,
@@ -216,6 +220,7 @@ pub struct Permissions {
 impl Sprig {
     pub fn new(apps: Vec<App>, permissions: Permissions) -> Self {
         let mut tool_router = Self::tool_router();
+        let mut prompt_router = Self::prompt_router();
         for (name, route) in &mut tool_router.map {
             let changes = WRITE_TOOLS.contains(&name.as_ref());
             route.attr.annotations = Some(
@@ -233,6 +238,7 @@ impl Sprig {
         }
         if !permissions.heap_dump {
             tool_router.remove_route("heap_histogram");
+            prompt_router.remove_route("memory_leak");
         }
         if !permissions.osv {
             tool_router.remove_route("vulnerabilities");
@@ -243,6 +249,7 @@ impl Sprig {
         Self {
             apps,
             tool_router,
+            prompt_router,
             heaps: Arc::default(),
             osv: Osv::new(osv::URL),
         }
@@ -730,14 +737,20 @@ impl Sprig {
 }
 
 #[tool_handler(router = self.tool_router)]
+#[prompt_handler(router = self.prompt_router)]
 impl ServerHandler for Sprig {
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(Implementation::new(
-                env!("CARGO_PKG_NAME"),
-                env!("CARGO_PKG_VERSION"),
-            ))
-            .with_instructions(instructions(&self.apps))
+        ServerConfig::new(
+            ServerCapabilities::builder()
+                .enable_tools()
+                .enable_prompts()
+                .build(),
+        )
+        .with_server_info(Implementation::new(
+            env!("CARGO_PKG_NAME"),
+            env!("CARGO_PKG_VERSION"),
+        ))
+        .with_instructions(instructions(&self.apps))
     }
 }
 
@@ -1100,11 +1113,9 @@ mod tests {
 
     #[test]
     fn offers_heap_histograms_only_when_allowed() {
-        assert!(
-            !Sprig::new(apps(), Permissions::default())
-                .tool_router
-                .has_route("heap_histogram")
-        );
+        let sprig = Sprig::new(apps(), Permissions::default());
+        assert!(!sprig.tool_router.has_route("heap_histogram"));
+        assert!(!sprig.prompt_router.has_route("memory_leak"));
         assert!(
             Sprig::new(apps(), ALL)
                 .tool_router

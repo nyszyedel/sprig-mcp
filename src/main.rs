@@ -20,6 +20,7 @@ mod mappings;
 mod metrics;
 mod migrations;
 mod osv;
+mod prompts;
 mod quartz;
 mod request;
 mod scheduledtasks;

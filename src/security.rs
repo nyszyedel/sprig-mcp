@@ -38,31 +38,48 @@ pub fn summarize(report: &Value) -> String {
                 .join("\n")
         ));
     }
-    let open: Vec<String> = open_endpoints(report)
-        .map(|endpoint| {
-            format!(
-                "  {} {} ({}) -> {}",
-                text(&endpoint["method"]),
-                text(&endpoint["pattern"]),
-                text(&endpoint["access"]),
-                text(&endpoint["handler"])
-            )
-        })
-        .collect();
-    if !open.is_empty() {
-        let more = open.len().saturating_sub(OPEN_ENDPOINTS);
-        let mut section = format!(
-            "Endpoints an anonymous user can call, {} of {}:\n{}",
-            open.len(),
-            items(&report["endpoints"]).len(),
-            open[..open.len() - more].join("\n")
-        );
-        if more > 0 {
-            section.push_str(&format!("\n  ... and {more} more"));
-        }
-        sections.push(section);
+    if open_endpoints(report).next().is_some() {
+        sections.push(open_section(report));
     }
     sections.join("\n\n")
+}
+
+/// The application's own endpoints one per line, the Actuator endpoints in a single one.
+fn open_section(report: &Value) -> String {
+    let (actuator, own): (Vec<&Value>, Vec<&Value>) = open_endpoints(report)
+        .partition(|endpoint| text(&endpoint["handler"]).starts_with("Actuator "));
+    let mut lines = vec![format!(
+        "Endpoints an anonymous user can call, {} of {}:",
+        actuator.len() + own.len(),
+        items(&report["endpoints"]).len()
+    )];
+    lines.extend(own.iter().take(OPEN_ENDPOINTS).map(|endpoint| {
+        format!(
+            "  {} {} ({}) -> {}",
+            text(&endpoint["method"]),
+            text(&endpoint["pattern"]),
+            text(&endpoint["access"]),
+            text(&endpoint["handler"])
+        )
+    }));
+    if own.len() > OPEN_ENDPOINTS {
+        lines.push(format!("  ... and {} more", own.len() - OPEN_ENDPOINTS));
+    }
+    if !actuator.is_empty() {
+        let mut paths: Vec<String> = actuator
+            .iter()
+            .map(|endpoint| {
+                let path = text(&endpoint["pattern"]);
+                match text(&endpoint["method"]) {
+                    "GET" => path.to_owned(),
+                    method => format!("{method} {path}"),
+                }
+            })
+            .collect();
+        paths.dedup();
+        lines.push(format!("  Actuator: {}", paths.join(", ")));
+    }
+    lines.join("\n")
 }
 
 /// Endpoints as reported by spring-security-inspector 1.0 and later.
@@ -362,8 +379,7 @@ mod tests {
         ] });
         assert!(summarize(&report).ends_with(
             "Endpoints an anonymous user can call, 2 of 3:\n  \
-             GET /actuator/env (permitAll) -> Actuator web endpoint 'env'\n  \
-             GET /actuator/health (permitAll) -> Actuator web endpoint 'health'"
+             Actuator: /actuator/env, /actuator/health"
         ));
         assert_eq!(
             problems(&report),

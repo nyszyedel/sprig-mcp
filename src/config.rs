@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use serde_json::{Map, Value};
 
 const LIMIT: usize = 30;
@@ -11,6 +13,17 @@ struct Source<'a> {
 impl<'a> Source<'a> {
     fn is_environment(&self) -> bool {
         self.name.ends_with("systemEnvironment")
+    }
+
+    fn is_machine_specific(&self) -> bool {
+        self.is_environment()
+            || [
+                "systemProperties",
+                "server.ports",
+                "applicationInfo",
+                "Management Server",
+            ]
+            .contains(&self.name)
     }
 
     fn get(&self, name: &str) -> Option<&'a Value> {
@@ -47,6 +60,59 @@ pub fn summarize(env: &Value, query: &str) -> Option<String> {
         );
     }
     Some(report.join("\n\n"))
+}
+
+/// Properties with a different effective value in two applications. Leaves out what only the JVM or shell defines.
+pub fn compare(left: (&str, &Value), right: (&str, &Value), query: &str) -> String {
+    let sources = [property_sources(left.1), property_sources(right.1)];
+    let needle = query.to_lowercase();
+    let names: BTreeSet<&str> = sources
+        .iter()
+        .flatten()
+        .filter(|source| !source.is_machine_specific())
+        .flat_map(|source| source.properties.keys())
+        .map(String::as_str)
+        .filter(|name| name.to_lowercase().contains(&needle))
+        .collect();
+    let mut masked = 0;
+    let mut differences = Vec::new();
+    for name in names {
+        let [ours, theirs] = [&sources[0], &sources[1]].map(|sources| effective(name, sources));
+        if [&ours, &theirs].map(|value| value.as_deref()) == [Some(MASK); 2] {
+            masked += 1;
+        } else if ours != theirs {
+            let [ours, theirs] =
+                [ours, theirs].map(|value| value.unwrap_or_else(|| "not set".to_owned()));
+            differences.push(format!(
+                "{name}\n  {}: {ours}\n  {}: {theirs}",
+                left.0, right.0
+            ));
+        }
+    }
+    let more = differences.len().saturating_sub(LIMIT);
+    differences.truncate(LIMIT);
+    if more > 0 {
+        differences.push(format!("... and {more} more. Use a more specific query."));
+    }
+    if differences.is_empty() {
+        differences.push(format!(
+            "No different values in {} and {}.",
+            left.0, right.0
+        ));
+    }
+    if masked > 0 {
+        differences.push(format!(
+            "{masked} properties are masked in both and may differ. Set management.endpoint.env.show-values=always (or when-authorized) to compare them."
+        ));
+    }
+    differences.join("\n")
+}
+
+fn effective(name: &str, sources: &[Source]) -> Option<String> {
+    sources
+        .iter()
+        .find_map(|source| source.get(name))
+        .map(value)
 }
 
 fn property_sources(env: &Value) -> Vec<Source<'_>> {
@@ -122,11 +188,15 @@ fn describe(name: &str, sources: &[Source]) -> String {
     lines.join("\n")
 }
 
-fn definition(source: &str, property: &Value) -> String {
-    let value = match &property["value"] {
+fn value(property: &Value) -> String {
+    match &property["value"] {
         Value::String(text) => text.clone(),
         other => other.to_string(),
-    };
+    }
+}
+
+fn definition(source: &str, property: &Value) -> String {
+    let value = value(property);
     match property["origin"].as_str() {
         Some(origin) => format!("{value} (from {source}, {origin})"),
         None => format!("{value} (from {source})"),
@@ -217,6 +287,40 @@ mod tests {
         assert_eq!(
             summarize(&env, "spring.datasource.url").unwrap(),
             "SPRING_DATASOURCE_URL = jdbc:h2:mem: (from systemEnvironment)"
+        );
+    }
+
+    #[test]
+    fn compares_effective_values() {
+        let staging = env_with_variables(json!({
+            "SHOP_PAYMENT_URL": { "value": "https://staging.example" },
+            "HOME": { "value": "/root" }
+        }));
+        let production = env_with_variables(json!({}));
+        assert_eq!(
+            compare(("staging", &staging), ("production", &production), ""),
+            "shop.payment-url\n  staging: https://staging.example\n  production: https://pay.example"
+        );
+        assert_eq!(
+            compare(
+                ("staging", &staging),
+                ("production", &production),
+                "countries"
+            ),
+            "No different values in staging and production."
+        );
+    }
+
+    #[test]
+    fn compares_missing_and_masked_properties() {
+        let empty = json!({ "propertySources": [] });
+        assert_eq!(
+            compare(("a", &env()), ("b", &empty), "datasource"),
+            "spring.datasource.url\n  a: ******\n  b: not set"
+        );
+        assert_eq!(
+            compare(("a", &env()), ("b", &env()), "datasource"),
+            "No different values in a and b.\n1 properties are masked in both and may differ. Set management.endpoint.env.show-values=always (or when-authorized) to compare them."
         );
     }
 }

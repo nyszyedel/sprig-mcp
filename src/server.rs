@@ -156,6 +156,16 @@ pub struct DependenciesRequest {
     app: Option<String>,
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct CompareConfigRequest {
+    /// Name of the application to compare with, see the server instructions.
+    other: String,
+    /// Part of the property name, e.g. "datasource". Without it, all properties are compared.
+    query: Option<String>,
+    /// Name of the first application, the default one if absent.
+    app: Option<String>,
+}
+
 #[derive(Debug, Clone)]
 pub struct App {
     pub name: String,
@@ -176,6 +186,9 @@ impl Sprig {
         if !allow_writes {
             tool_router.remove_route("set_log_level");
             tool_router.remove_route("evict_cache");
+        }
+        if apps.len() < 2 {
+            tool_router.remove_route("compare_config");
         }
         Self { apps, tool_router }
     }
@@ -244,6 +257,28 @@ impl Sprig {
             Ok(None) => not_set,
             Err(_) => format!("{not_set} Expose the 'configprops' endpoint to see default values."),
         })
+    }
+
+    #[tool(
+        description = "Configuration properties that have different effective values in two of the configured applications, e.g. staging and production. System properties and environment variables count only where they override another property."
+    )]
+    async fn compare_config(
+        &self,
+        Parameters(request): Parameters<CompareConfigRequest>,
+    ) -> Result<String, String> {
+        let left = select(&self.apps, request.app.as_deref())?;
+        let right = select(&self.apps, Some(&request.other))?;
+        if left.name == right.name {
+            return Err(format!("Pass an application other than '{}'.", left.name));
+        }
+        let (left_env, right_env) =
+            tokio::try_join!(left.actuator.get("env"), right.actuator.get("env"))
+                .map_err(|error| format!("{error:#}"))?;
+        Ok(config::compare(
+            (&left.name, &left_env),
+            (&right.name, &right_env),
+            request.query.as_deref().unwrap_or_default(),
+        ))
     }
 
     #[tool(
@@ -861,5 +896,34 @@ mod tests {
             .await
             .unwrap_err();
         assert!(error.contains("apply the CycloneDX plugin"));
+    }
+
+    #[test]
+    fn offers_the_comparison_only_for_several_apps() {
+        let one = apps().into_iter().take(1).collect();
+        assert!(
+            !Sprig::new(one, false)
+                .tool_router
+                .has_route("compare_config")
+        );
+        assert!(
+            Sprig::new(apps(), false)
+                .tool_router
+                .has_route("compare_config")
+        );
+    }
+
+    #[tokio::test]
+    async fn does_not_compare_an_app_with_itself() {
+        let request = CompareConfigRequest {
+            other: "orders".to_owned(),
+            query: None,
+            app: None,
+        };
+        let error = Sprig::new(apps(), false)
+            .compare_config(Parameters(request))
+            .await
+            .unwrap_err();
+        assert_eq!(error, "Pass an application other than 'orders'.");
     }
 }

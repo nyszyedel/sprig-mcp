@@ -139,6 +139,26 @@ fn text(value: &Value) -> &str {
     value.as_str().unwrap_or("?")
 }
 
+/// Chains that are never reached and annotations that are not checked.
+pub fn problems(report: &Value) -> Vec<String> {
+    let ignored = items(&report["securedMethods"])
+        .iter()
+        .filter(|method| !items(&method["ignoredAnnotations"]).is_empty())
+        .map(|method| {
+            format!(
+                "{} on {}.{} is not checked, this kind of method security is not enabled",
+                strings(&method["ignoredAnnotations"]).join(", "),
+                text(&method["beanName"]),
+                text(&method["method"])
+            )
+        });
+    items(&report["shadowed"])
+        .iter()
+        .map(shadowed_chain)
+        .chain(ignored)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -241,6 +261,28 @@ mod tests {
             simulation(&result),
             "GET /assets/app.css by an anonymous user: no AuthorizationFilter in this chain, so access is not checked\n  \
              handled by #0 for PathPattern [/assets/**]"
+        );
+    }
+
+    #[test]
+    fn finds_unreachable_chains_and_ignored_annotations() {
+        let report = json!({
+            "shadowed": [{
+                "chain": { "order": 1, "beanName": "admin", "requestMatcher": "/api/admin/**" },
+                "pattern": "/api/admin/**",
+                "shadowedBy": { "order": 0, "beanName": "api", "requestMatcher": "/api/**" }
+            }],
+            "securedMethods": [
+                { "beanName": "orders", "method": "cancel()", "annotations": ["@Secured"], "ignoredAnnotations": ["@Secured"] },
+                { "beanName": "orders", "method": "list()", "annotations": ["@PreAuthorize"], "ignoredAnnotations": [] }
+            ]
+        });
+        assert_eq!(
+            problems(&report),
+            [
+                "#1 admin for /api/admin/** is never reached for /api/admin/**: #0 api for /api/** matches these requests first.",
+                "@Secured on orders.cancel() is not checked, this kind of method security is not enabled"
+            ]
         );
     }
 }

@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use serde_json::Value;
 
@@ -37,6 +37,17 @@ pub fn summarize(dump: &Value) -> String {
         }
     }
     lines.join("\n")
+}
+
+/// Thread id and lock of every blocked thread.
+pub fn blocked(dump: &Value) -> HashSet<(i64, &str)> {
+    dump["threads"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|thread| thread["threadState"] == "BLOCKED")
+        .filter_map(|thread| Some((thread["threadId"].as_i64()?, thread["lockName"].as_str()?)))
+        .collect()
 }
 
 fn deadlocks(threads: &[&Value]) -> Vec<String> {
@@ -134,6 +145,19 @@ fn jdk(class: &str) -> bool {
         .any(|prefix| class.starts_with(prefix))
 }
 
+/// Deadlocks and threads that are blocked by the same lock in two dumps taken one after the other.
+pub fn problems(first: &Value, second: &Value) -> Vec<String> {
+    let threads: Vec<&Value> = second["threads"].as_array().into_iter().flatten().collect();
+    let mut found = deadlocks(&threads);
+    let blocked = blocked(first).intersection(&blocked(second)).count();
+    if blocked > 0 && found.is_empty() {
+        found.push(format!(
+            "{blocked} blocked, see thread_dump for the lock they wait for"
+        ));
+    }
+    found
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -219,5 +243,19 @@ mod tests {
         let summary = summarize(&json!({ "threads": threads }));
         assert!(summary.contains("\n7 waiting for queue@1\n"));
         assert!(summary.ends_with("worker-5 [WAITING] at com.example.OrderService.reserve(OrderService.java:42)\n  ... and 2 more"));
+    }
+
+    #[test]
+    fn ignores_threads_that_were_blocked_only_for_a_moment() {
+        let dump = |lock: &str| {
+            json!({ "threads": [
+                { "threadId": 1, "threadState": "BLOCKED", "lockName": lock, "lockOwnerId": -1 }
+            ] })
+        };
+        assert!(problems(&dump("a"), &dump("b")).is_empty());
+        assert_eq!(
+            problems(&dump("a"), &dump("a")),
+            ["1 blocked, see thread_dump for the lock they wait for"]
+        );
     }
 }

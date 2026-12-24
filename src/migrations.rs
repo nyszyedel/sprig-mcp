@@ -102,6 +102,26 @@ fn latest(lines: impl Iterator<Item = String>) -> Vec<String> {
     shown
 }
 
+/// Flyway migrations that failed or were not applied.
+pub fn problems(report: &Value) -> Vec<String> {
+    contexts(report, "flywayBeans")
+        .flat_map(|(_, beans)| beans)
+        .flat_map(|(_, content)| content["migrations"].as_array().into_iter().flatten())
+        .filter(|migration| {
+            let state = migration["state"].as_str().unwrap_or_default();
+            state == "PENDING" || state.contains("FAILED")
+        })
+        .map(|migration| {
+            format!(
+                "{} {} is {}",
+                migration["version"].as_str().unwrap_or("repeatable"),
+                migration["description"].as_str().unwrap_or_default(),
+                migration["state"].as_str().unwrap_or_default()
+            )
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -161,6 +181,18 @@ mod tests {
         assert_eq!(
             flyway(&json!({ "contexts": { "application": { "flywayBeans": {} } } })),
             "No Flyway bean found."
+        );
+    }
+
+    #[test]
+    fn finds_failed_and_pending_migrations() {
+        let migration = |version: &str, state: &str| json!({ "version": version, "description": "orders", "state": state });
+        let report = json!({ "contexts": { "application": { "flywayBeans": { "flyway": { "migrations": [
+            migration("1", "SUCCESS"), migration("2", "FAILED"), migration("3", "PENDING")
+        ] } } } } });
+        assert_eq!(
+            problems(&report),
+            ["2 orders is FAILED", "3 orders is PENDING"]
         );
     }
 }

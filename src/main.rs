@@ -5,6 +5,7 @@ mod conditions;
 mod config;
 mod configprops;
 mod dependencies;
+mod diagnosis;
 mod duration;
 mod health;
 mod http;

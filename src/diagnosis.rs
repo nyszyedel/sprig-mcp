@@ -1,0 +1,229 @@
+use std::time::Duration;
+
+use serde_json::Value;
+
+use crate::{
+    actuator::Actuator, health, httpexchanges, migrations, scheduledtasks, security, threaddump,
+};
+
+const HEAP_LIMIT: f64 = 0.9;
+const BETWEEN_DUMPS: Duration = Duration::from_millis(500);
+
+/// One part of the application and the problems found there, or why it could not be checked.
+struct Check {
+    name: &'static str,
+    result: Result<Vec<String>, String>,
+}
+
+pub async fn run(actuator: &Actuator) -> Result<String, String> {
+    let health = actuator.get("health").await;
+    if let Err(error) = &health
+        && !error.to_string().contains("404")
+    {
+        return Err(format!("{error:#}"));
+    }
+    let (threads, exchanges, tasks, flyway, chains, memory, connections, log) = tokio::join!(
+        threads(actuator),
+        actuator.get("httpexchanges"),
+        actuator.get("scheduledtasks"),
+        actuator.get("flyway"),
+        actuator.get("securityfilterchains"),
+        heap(actuator),
+        gauge(actuator, "hikaricp.connections.pending", &[]),
+        gauge(actuator, "logback.events", &[("tag", "level:error")]),
+    );
+    let check = |name, result: anyhow::Result<Value>, problems: fn(&Value) -> Vec<String>| Check {
+        name,
+        result: result
+            .map(|value| problems(&value))
+            .map_err(|error| format!("{error:#}")),
+    };
+    Ok(report(&[
+        check("health", health, health::problems),
+        Check {
+            name: "threads",
+            result: threads,
+        },
+        check("recent requests", exchanges, httpexchanges::problems),
+        check("scheduled tasks", tasks, scheduledtasks::problems),
+        check("Flyway migrations", flyway, migrations::problems),
+        check("Spring Security", chains, security::problems),
+        Check {
+            name: "heap",
+            result: memory.map(|(used, max)| heap_problem(used, max).into_iter().collect()),
+        },
+        Check {
+            name: "database connections",
+            result: connections.map(|waiting| {
+                positive(waiting, "threads wait for a database connection, see metrics hikaricp.connections.active and thread_dump")
+            }),
+        },
+        Check {
+            name: "logged errors",
+            result: log.map(|errors| {
+                positive(errors, "errors logged since the start, see logfile with filter ERROR")
+            }),
+        },
+    ]))
+}
+
+fn report(checks: &[Check]) -> String {
+    let problems: Vec<String> = checks
+        .iter()
+        .flat_map(|check| {
+            let problems = check.result.as_deref().unwrap_or_default();
+            problems
+                .iter()
+                .map(|problem| format!("- {}: {problem}", check.name))
+        })
+        .collect();
+    let names = |available: bool| {
+        checks
+            .iter()
+            .filter(|check| check.result.is_ok() == available)
+            .map(|check| check.name)
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let mut lines = vec![match problems.len() {
+        0 => "No problems found.".to_owned(),
+        1 => "1 problem found:".to_owned(),
+        count => format!("{count} problems found:"),
+    }];
+    lines.extend(problems);
+    lines.push(format!("Checked: {}.", names(true)));
+    let missing = names(false);
+    if !missing.is_empty() {
+        lines.push(format!(
+            "Not checked, the application does not have or expose it: {missing}."
+        ));
+    }
+    lines.join("\n")
+}
+
+async fn threads(actuator: &Actuator) -> Result<Vec<String>, String> {
+    let dump = async || {
+        actuator
+            .get("threaddump")
+            .await
+            .map_err(|error| format!("{error:#}"))
+    };
+    let first = dump().await?;
+    if threaddump::blocked(&first).is_empty() {
+        return Ok(Vec::new());
+    }
+    tokio::time::sleep(BETWEEN_DUMPS).await;
+    Ok(threaddump::problems(&first, &dump().await?))
+}
+
+async fn heap(actuator: &Actuator) -> Result<(f64, f64), String> {
+    let heap = [("tag", "area:heap")];
+    tokio::try_join!(
+        gauge(actuator, "jvm.memory.used", &heap),
+        gauge(actuator, "jvm.memory.max", &heap)
+    )
+}
+
+async fn gauge(actuator: &Actuator, name: &str, tags: &[(&str, &str)]) -> Result<f64, String> {
+    let metric = actuator
+        .get_with("metrics", &[name], tags)
+        .await
+        .map_err(|error| format!("{error:#}"))?;
+    metric["measurements"][0]["value"]
+        .as_f64()
+        .ok_or_else(|| format!("{name} has no value"))
+}
+
+fn heap_problem(used: f64, max: f64) -> Option<String> {
+    let share = used / max;
+    (max > 0.0 && share > HEAP_LIMIT).then(|| {
+        format!(
+            "{:.0} % of the maximum heap is used, see metrics jvm.memory.used and jvm.gc.pause",
+            share * 100.0
+        )
+    })
+}
+
+fn positive(count: f64, problem: &str) -> Vec<String> {
+    if count > 0.0 {
+        vec![format!("{count} {problem}")]
+    } else {
+        Vec::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use wiremock::{Mock, MockServer, ResponseTemplate, matchers::path};
+
+    use super::*;
+    use crate::actuator::Auth;
+
+    async fn answer(server: &MockServer, endpoint: &str, body: Value) {
+        Mock::given(path(format!("/actuator/{endpoint}")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(body))
+            .mount(server)
+            .await;
+    }
+
+    async fn diagnose(server: &MockServer) -> Result<String, String> {
+        let url = format!("{}/actuator", server.uri());
+        run(&Actuator::new(&url, Auth::None).unwrap()).await
+    }
+
+    #[tokio::test]
+    async fn lists_the_problems_of_every_exposed_endpoint() {
+        let server = MockServer::start().await;
+        let gauge =
+            |value: f64| json!({ "measurements": [{ "statistic": "VALUE", "value": value }] });
+        answer(
+            &server,
+            "health",
+            json!({ "status": "DOWN", "components": { "db": { "status": "DOWN" } } }),
+        )
+        .await;
+        answer(&server, "metrics/jvm.memory.used", gauge(95.0)).await;
+        answer(&server, "metrics/jvm.memory.max", gauge(100.0)).await;
+        answer(&server, "metrics/hikaricp.connections.pending", gauge(4.0)).await;
+        assert_eq!(
+            diagnose(&server).await.unwrap(),
+            "3 problems found:\n\
+             - health: db is DOWN\n\
+             - heap: 95 % of the maximum heap is used, see metrics jvm.memory.used and jvm.gc.pause\n\
+             - database connections: 4 threads wait for a database connection, see metrics hikaricp.connections.active and thread_dump\n\
+             Checked: health, heap, database connections.\n\
+             Not checked, the application does not have or expose it: threads, recent requests, scheduled tasks, Flyway migrations, Spring Security, logged errors."
+        );
+    }
+
+    #[tokio::test]
+    async fn reports_a_healthy_application() {
+        let server = MockServer::start().await;
+        answer(&server, "health", json!({ "status": "UP" })).await;
+        answer(&server, "threaddump", json!({ "threads": [] })).await;
+        assert!(
+            diagnose(&server)
+                .await
+                .unwrap()
+                .starts_with("No problems found.\nChecked: health, threads.\n")
+        );
+    }
+
+    #[tokio::test]
+    async fn fails_when_the_application_does_not_answer() {
+        let actuator = Actuator::new("http://127.0.0.1:9/actuator", Auth::None).unwrap();
+        assert!(
+            run(&actuator)
+                .await
+                .unwrap_err()
+                .starts_with("cannot reach")
+        );
+    }
+
+    #[test]
+    fn ignores_an_unlimited_heap() {
+        assert_eq!(heap_problem(95.0, -1.0), None);
+        assert_eq!(heap_problem(50.0, 100.0), None);
+    }
+}

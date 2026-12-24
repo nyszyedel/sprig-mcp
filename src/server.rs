@@ -9,9 +9,9 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::{
-    actuator::Actuator, beans, caches, conditions, config, configprops, dependencies, health,
-    httpexchanges, info, logfile, loggers, mappings, metrics, migrations, scheduledtasks, security,
-    startup, threaddump,
+    actuator::Actuator, beans, caches, conditions, config, configprops, dependencies, diagnosis,
+    health, httpexchanges, info, logfile, loggers, mappings, metrics, migrations, scheduledtasks,
+    security, startup, threaddump,
 };
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -202,6 +202,16 @@ impl Sprig {
             tool_router.remove_route("compare_config");
         }
         Self { apps, tool_router }
+    }
+
+    #[tool(
+        description = "Looks for problems in the whole application at once: components that are down, deadlocks, failing requests and scheduled tasks, pending migrations, unreachable security chains, a full heap, exhausted database connections and logged errors. A good first step when something is wrong but it is not clear where."
+    )]
+    async fn diagnose(
+        &self,
+        Parameters(request): Parameters<AppRequest>,
+    ) -> Result<String, String> {
+        diagnosis::run(self.actuator(request.app.as_deref())?).await
     }
 
     #[tool(

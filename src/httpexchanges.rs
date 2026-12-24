@@ -1,9 +1,12 @@
+use std::collections::BTreeMap;
+
 use reqwest::Url;
 use serde_json::Value;
 
 use crate::duration::millis;
 
 const LIMIT: usize = 30;
+const PROBLEMS: usize = 10;
 
 pub fn summarize(exchanges: &Value, filter: Option<&str>, failed_only: bool) -> String {
     let needle = filter.unwrap_or_default().to_lowercase();
@@ -39,26 +42,55 @@ fn failed(exchange: &Value) -> bool {
         .is_some_and(|status| status >= 400)
 }
 
-fn line(exchange: &Value) -> String {
-    let request = &exchange["request"];
-    let uri = request["uri"].as_str().unwrap_or("?");
-    let target = match Url::parse(uri) {
+fn target(exchange: &Value) -> String {
+    let uri = exchange["request"]["uri"].as_str().unwrap_or("?");
+    match Url::parse(uri) {
         Ok(url) => match url.query() {
             Some(query) => format!("{}?{query}", url.path()),
             None => url.path().to_owned(),
         },
         Err(_) => uri.to_owned(),
-    };
+    }
+}
+
+fn line(exchange: &Value) -> String {
     let mut text = format!(
-        "{} {} {target} -> {}",
+        "{} {} {} -> {}",
         exchange["timestamp"].as_str().unwrap_or("?"),
-        request["method"].as_str().unwrap_or("?"),
+        exchange["request"]["method"].as_str().unwrap_or("?"),
+        target(exchange),
         exchange["response"]["status"]
     );
     if let Some(millis) = exchange["timeTaken"].as_str().and_then(millis) {
         text.push_str(&format!(" in {millis} ms"));
     }
     text
+}
+
+/// Requests that failed with a server error, the most frequent first.
+pub fn problems(exchanges: &Value) -> Vec<String> {
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    for exchange in exchanges["exchanges"].as_array().into_iter().flatten() {
+        let status = exchange["response"]["status"].as_u64().unwrap_or_default();
+        if status >= 500 {
+            let target = target(exchange);
+            let path = target.split('?').next().unwrap_or_default();
+            let method = exchange["request"]["method"].as_str().unwrap_or("?");
+            *counts
+                .entry(format!("{method} {path} failed with {status}"))
+                .or_default() += 1;
+        }
+    }
+    let mut counts: Vec<(String, usize)> = counts.into_iter().collect();
+    counts.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+    counts
+        .into_iter()
+        .take(PROBLEMS)
+        .map(|(request, count)| match count {
+            1 => request,
+            _ => format!("{request}, {count} times"),
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -114,6 +146,24 @@ mod tests {
         assert_eq!(
             summarize(&exchanges(), Some("customers"), true),
             "No recorded failed request contains 'customers'."
+        );
+    }
+
+    #[test]
+    fn counts_server_errors_per_path() {
+        let exchange = |uri: &str, status: u16| json!({ "request": { "method": "GET", "uri": uri }, "response": { "status": status } });
+        let exchanges = json!({ "exchanges": [
+            exchange("http://localhost/a", 500),
+            exchange("http://localhost/orders?id=1", 503),
+            exchange("http://localhost/orders?id=2", 503),
+            exchange("http://localhost/missing", 404)
+        ] });
+        assert_eq!(
+            problems(&exchanges),
+            [
+                "GET /orders failed with 503, 2 times",
+                "GET /a failed with 500"
+            ]
         );
     }
 }

@@ -13,6 +13,7 @@ A single binary, no JVM or Node.js needed.
 
 | Tool | Actuator endpoint | What it answers |
 |---|---|---|
+| `diagnose` | several | What is wrong with the application? Failing components, requests and jobs, deadlocks, a full heap, logged errors |
 | `health` | `/health` | Is the application up, which component is down? |
 | `info` | `/info` | Which version and commit of the application runs, on which Java? |
 | `mappings` | `/mappings` | Which HTTP endpoints exist and which controller method handles them? |
@@ -43,6 +44,7 @@ sprig-mcp runs next to your MCP client and talks to the application only over it
 
 ## Example questions
 
+- Something is wrong with the application, where do I start?
 - Why does `/api/orders` return 403 for a user with `ROLE_USER`?
 - Which bean implements `PaymentService` and where does it come from?
 - Why is `DataSourceAutoConfiguration` not active?

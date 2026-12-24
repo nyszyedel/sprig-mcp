@@ -81,6 +81,20 @@ fn millis(value: &Value) -> String {
     }
 }
 
+/// Tasks whose last run failed.
+pub fn problems(tasks: &Value) -> Vec<String> {
+    all(tasks)
+        .filter(|(_, task)| task["lastExecution"]["status"] == "ERROR")
+        .map(|(_, task)| {
+            format!(
+                "{}: {}",
+                task["runnable"]["target"].as_str().unwrap_or("?"),
+                last_execution(&task["lastExecution"]).unwrap_or_default()
+            )
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -147,6 +161,21 @@ mod tests {
                 None
             ),
             "The application has no scheduled tasks."
+        );
+    }
+
+    #[test]
+    fn finds_tasks_whose_last_run_failed() {
+        let task = |target: &str, status: &str| {
+            json!({ "runnable": { "target": target }, "lastExecution": {
+                "status": status, "time": "10:00", "exception": { "type": "IllegalStateException", "message": "no" }
+            } })
+        };
+        let tasks =
+            json!({ "cron": [task("Report.run", "ERROR"), task("Cleanup.run", "SUCCESS")] });
+        assert_eq!(
+            problems(&tasks),
+            ["Report.run: last run 10:00 ERROR with IllegalStateException: no"]
         );
     }
 }

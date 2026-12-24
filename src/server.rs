@@ -16,7 +16,7 @@ use serde_json::Value;
 
 use crate::{
     actuator::Actuator, beans, caches, conditions, config, configprops, dependencies, diagnosis,
-    health, heap, httpexchanges, info, logfile, loggers, mappings, metrics, migrations,
+    health, heap, httpexchanges, info, logfile, loggers, mappings, metrics, migrations, request,
     scheduledtasks, security, startup, threaddump,
 };
 
@@ -382,6 +382,23 @@ impl Sprig {
             .await
             .map(|value| security::simulation(&value))
             .map_err(|error| inspector_hint(format!("{error:#}")))
+    }
+
+    #[tool(
+        description = "Explains what happens to a request without sending it: which controller method handles it or why none does (404, 405), which security filter chain applies and whether access is granted, whether a CSRF token is needed, and how such requests went so far. A good first step for a request that fails."
+    )]
+    async fn explain_request(
+        &self,
+        Parameters(request): Parameters<SimulateRequest>,
+    ) -> Result<String, String> {
+        let method = request.method.unwrap_or_else(|| "GET".to_owned());
+        let request_to_explain = request::Request {
+            method: &method.to_uppercase(),
+            path: &request.path,
+            roles: &request.roles.unwrap_or_default().join(","),
+            authorities: &request.authorities.unwrap_or_default().join(","),
+        };
+        request::explain(self.actuator(request.app.as_deref())?, &request_to_explain).await
     }
 
     #[tool(

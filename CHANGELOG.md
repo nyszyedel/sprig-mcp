@@ -7,6 +7,7 @@
 - `config` takes a list from the first property source that sets one, like Spring Boot does
 - `config` shows the default of a property that is not set, needs the `configprops` endpoint
 - `diagnose` tool that looks for problems in all endpoints at once
+- `explain_request` tool that follows a request from the controller mapping through Spring Security
 - `heap_histogram` tool for memory leaks, only available with `--allow-heap-dump`
 - `dependencies` tool for the library versions in the SBOM
 - `compare_config` tool for the differences between two applications

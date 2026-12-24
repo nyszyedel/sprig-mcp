@@ -36,6 +36,61 @@ fn all(mappings: &Value) -> impl Iterator<Item = &Value> {
         .flatten()
 }
 
+/// One path pattern and what it takes to reach its handler.
+pub struct Route<'a> {
+    pub methods: Vec<&'a str>,
+    pub pattern: &'a str,
+    pub handler: &'a str,
+    pub conditions: Vec<(&'static str, Vec<String>)>,
+}
+
+impl Route<'_> {
+    /// Whether the handler serves files instead of calling application code.
+    pub fn is_static(&self) -> bool {
+        self.handler.starts_with("Resource")
+    }
+}
+
+pub fn routes(mappings: &Value) -> impl Iterator<Item = Route<'_>> {
+    all(mappings).flat_map(|mapping| {
+        let (methods, patterns) = route(mapping);
+        let handler = mapping["handler"].as_str().unwrap_or("?");
+        patterns.into_iter().map(move |pattern| Route {
+            methods: methods.clone(),
+            pattern,
+            handler,
+            conditions: conditions(&mapping["details"]["requestMappingConditions"]),
+        })
+    })
+}
+
+fn conditions(details: &Value) -> Vec<(&'static str, Vec<String>)> {
+    ["params", "headers", "consumes", "produces"]
+        .into_iter()
+        .map(|kind| {
+            let values = details[kind].as_array().into_iter().flatten();
+            (kind, values.map(condition).collect::<Vec<_>>())
+        })
+        .filter(|(_, values)| !values.is_empty())
+        .collect()
+}
+
+fn condition(condition: &Value) -> String {
+    let not = if condition["negated"] == true {
+        "!"
+    } else {
+        ""
+    };
+    let name = condition["mediaType"]
+        .as_str()
+        .or(condition["name"].as_str())
+        .unwrap_or("?");
+    match condition["value"].as_str() {
+        Some(value) => format!("{name}{not}={value}"),
+        None => format!("{not}{name}"),
+    }
+}
+
 fn describe(mapping: &Value) -> Option<String> {
     let handler = mapping["handler"].as_str()?;
     let (methods, patterns) = route(mapping);
@@ -156,6 +211,22 @@ mod tests {
             summarize(&mappings, None),
             "GET /orders/{id} -> com.example.OrderController#order(long)\n\
              GET,HEAD /hello -> com.example.Routes$$Lambda/0x0000@653f399a"
+        );
+    }
+
+    #[test]
+    fn describes_the_conditions_of_a_route() {
+        let details = json!({
+            "consumes": [{ "mediaType": "application/json", "negated": true }],
+            "headers": [],
+            "params": [{ "name": "mode", "value": "full", "negated": false }, { "name": "debug", "value": null, "negated": true }]
+        });
+        assert_eq!(
+            conditions(&details),
+            [
+                ("params", vec!["mode=full".to_owned(), "!debug".to_owned()]),
+                ("consumes", vec!["!application/json".to_owned()])
+            ]
         );
     }
 }

@@ -34,10 +34,11 @@ A single binary, no JVM or Node.js needed.
 | `caches` | `/caches` | Which caches exist and which cache manager and store do they use? |
 | `security` | `/securityfilterchains` | Which filter chains and authorization rules exist, which chains are never reached, which method security annotations are not checked? |
 | `simulate_request` | `/securityfilterchains/{path}` | Which chain handles a request and is it granted for these roles? |
+| `explain_request` | `/mappings`, `/securityfilterchains/{path}`, `/metrics` | Why does this request fail? Controller method or 404/405, security decision, CSRF, past requests |
 | `set_log_level` | `POST /loggers/{name}` | Turn on DEBUG for a logger while investigating, only with `--allow-writes` |
 | `evict_cache` | `DELETE /caches/{name}` | Clear a cache to rule out stale entries, only with `--allow-writes` |
 
-The two security tools need [spring-security-inspector](https://github.com/nyszyedel/spring-security-inspector) in the application. `http_exchanges` needs an `HttpExchangeRepository` bean, e.g. `InMemoryHttpExchangeRepository`, otherwise Spring Boot does not record requests. `startup` needs a `BufferingApplicationStartup` on the `SpringApplication`. `dependencies` needs an SBOM, which Spring Boot packages when the build applies the CycloneDX plugin. `logfile` needs `logging.file.name` or `logging.file.path`, and passes log lines to the agent as they are, so check that the log contains no secrets.
+`security` and `simulate_request` need [spring-security-inspector](https://github.com/nyszyedel/spring-security-inspector) in the application, `explain_request` shows more with it. `http_exchanges` needs an `HttpExchangeRepository` bean, e.g. `InMemoryHttpExchangeRepository`, otherwise Spring Boot does not record requests. `startup` needs a `BufferingApplicationStartup` on the `SpringApplication`. `dependencies` needs an SBOM, which Spring Boot packages when the build applies the CycloneDX plugin. `logfile` needs `logging.file.name` or `logging.file.path`, and passes log lines to the agent as they are, so check that the log contains no secrets.
 
 ## How it works
 

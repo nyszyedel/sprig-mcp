@@ -1,7 +1,7 @@
 use std::{fmt, time::Duration};
 
 use anyhow::{Context, Result, anyhow, bail};
-use reqwest::{RequestBuilder, Response, StatusCode, Url, header, redirect::Policy};
+use reqwest::{Certificate, RequestBuilder, Response, StatusCode, Url, header, redirect::Policy};
 use serde_json::Value;
 
 #[derive(Clone)]
@@ -32,11 +32,19 @@ pub struct Actuator {
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 
 impl Actuator {
+    #[cfg(test)]
     pub fn new(base_url: &str, auth: Auth) -> Result<Self> {
+        Self::trusting(base_url, auth, &[])
+    }
+
+    /// Also trusts the given CA certificates, besides those of the operating system.
+    pub fn trusting(base_url: &str, auth: Auth, certificates: &[Certificate]) -> Result<Self> {
+        let mut client = reqwest::Client::builder().redirect(Policy::none());
+        if !certificates.is_empty() {
+            client = client.tls_certs_merge(certificates.iter().cloned());
+        }
         Ok(Self {
-            http: reqwest::Client::builder()
-                .redirect(Policy::none())
-                .build()?,
+            http: client.build()?,
             base_url: base_url.trim_end_matches('/').to_owned(),
             auth,
             timeout: DEFAULT_TIMEOUT,
@@ -175,7 +183,16 @@ impl Actuator {
             } else {
                 format!("cannot reach {url}")
             };
-            anyhow!(error).context(problem)
+            let error = anyhow!(error);
+            let untrusted = format!("{error:#}").contains("certificate");
+            let error = error.context(problem);
+            if untrusted {
+                error.context(
+                    "The certificate is not trusted, pass the CA certificate with --ca-cert",
+                )
+            } else {
+                error
+            }
         })?;
         let status = response.status();
         if status == StatusCode::NOT_FOUND {

@@ -214,6 +214,7 @@ claude mcp add sprig -e SPRIG_USERNAME=admin -e SPRIG_PASSWORD=secret -- sprig-m
 | `--username`, `--password` | `SPRIG_USERNAME`, `SPRIG_PASSWORD` | HTTP basic authentication |
 | `--token` | `SPRIG_TOKEN` | Bearer token, e.g. a JWT |
 | `--config` | `SPRIG_CONFIG` | TOML file with the applications and their credentials |
+| `--ca-cert` | `SPRIG_CA_CERT` | PEM file with the certificate of a private CA. Certificates the operating system trusts work without it |
 | `--timeout` | `SPRIG_TIMEOUT` | Seconds to wait for an answer of the application, 30 by default |
 | `--http` | `SPRIG_HTTP` | Serve MCP over streamable HTTP on this address |
 | `--allowed-host` | `SPRIG_ALLOWED_HOSTS` | Extra host names the HTTP server answers to, comma-separated in the variable |
@@ -243,6 +244,7 @@ management.endpoint.env.show-values=always
 | `returned 404` | The endpoint is not in `management.endpoints.web.exposure.include` |
 | `returned 302` or `401` | The Actuator endpoints need authentication, start with `--username`/`--password` or `--token` |
 | `Spring Security rejected the change` | POST and DELETE requests to Actuator need CSRF protection disabled |
+| `The certificate is not trusted` | The application uses a private CA, pass its certificate with `--ca-cert` |
 | `did not answer within` | The application hangs or the endpoint is slow, raise `--timeout` |
 | `cannot reach` | The application is not running or `--url` points to the wrong port |
 

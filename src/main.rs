@@ -30,10 +30,17 @@ mod settings;
 mod startup;
 mod threaddump;
 
-use std::{collections::HashSet, net::SocketAddr, path::PathBuf, time::Duration};
+use std::{
+    collections::HashSet,
+    fs,
+    net::SocketAddr,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use clap::{Parser, builder::NonEmptyStringValueParser};
+use reqwest::Certificate;
 use rmcp::{ServiceExt, transport::stdio};
 
 use crate::{
@@ -96,6 +103,10 @@ struct Args {
         value_parser = clap::value_parser!(u64).range(1..)
     )]
     timeout: u64,
+
+    /// PEM file with CA certificates to trust besides those of the operating system.
+    #[arg(long, env = "SPRIG_CA_CERT")]
+    ca_cert: Option<PathBuf>,
 
     /// Print which tools work for the configured applications and exit.
     #[arg(long, conflicts_with = "http")]
@@ -170,6 +181,12 @@ impl Args {
             }
         }
         let timeout = Duration::from_secs(self.timeout);
+        let certificates = self
+            .ca_cert
+            .as_deref()
+            .map(certificates)
+            .transpose()?
+            .unwrap_or_default();
         let default_auth = self.auth();
         targets
             .into_iter()
@@ -177,7 +194,7 @@ impl Args {
                 let auth = auth.unwrap_or_else(|| default_auth.clone());
                 Ok(App {
                     name,
-                    actuator: Actuator::new(&url, auth)?.with_timeout(timeout),
+                    actuator: Actuator::trusting(&url, auth, &certificates)?.with_timeout(timeout),
                     url,
                 })
             })
@@ -191,6 +208,16 @@ impl Args {
             _ => Auth::None,
         }
     }
+}
+
+fn certificates(path: &Path) -> Result<Vec<Certificate>> {
+    let pem = fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
+    let certificates = Certificate::from_pem_bundle(&pem)
+        .with_context(|| format!("{} is not a PEM file", path.display()))?;
+    if certificates.is_empty() {
+        bail!("{} contains no certificate", path.display());
+    }
+    Ok(certificates)
 }
 
 fn named_url(value: &str) -> Result<(String, String), String> {
@@ -346,5 +373,13 @@ mod tests {
     #[test]
     fn rejects_a_timeout_of_zero() {
         assert!(Args::try_parse_from(["sprig-mcp", "--timeout=0"]).is_err());
+    }
+
+    #[test]
+    fn rejects_files_without_a_certificate() {
+        let error = certificates(Path::new("Cargo.toml")).unwrap_err();
+        assert_eq!(error.to_string(), "Cargo.toml contains no certificate");
+        let error = certificates(Path::new("missing.pem")).unwrap_err();
+        assert_eq!(error.to_string(), "cannot read missing.pem");
     }
 }

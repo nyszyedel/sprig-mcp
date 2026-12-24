@@ -3,21 +3,32 @@ use serde_json::{Map, Value};
 const LIMIT: usize = 30;
 const MASK: &str = "******";
 
+struct Source<'a> {
+    name: &'a str,
+    properties: &'a Map<String, Value>,
+}
+
+impl<'a> Source<'a> {
+    fn is_environment(&self) -> bool {
+        self.name.ends_with("systemEnvironment")
+    }
+
+    fn get(&self, name: &str) -> Option<&'a Value> {
+        self.properties.get(name).or_else(|| {
+            self.properties
+                .iter()
+                .find(|(variable, _)| self.is_environment() && sets(variable, name))
+                .map(|(_, property)| property)
+        })
+    }
+}
+
 pub fn summarize(env: &Value, query: &str) -> String {
     let sources = property_sources(env);
-    let needle = query.to_lowercase();
-    let mut names: Vec<&String> = Vec::new();
-    for (_, properties) in &sources {
-        for name in properties.keys() {
-            if name.to_lowercase().contains(&needle) && !names.contains(&name) {
-                names.push(name);
-            }
-        }
-    }
+    let names = matching_names(&sources, query);
     if names.is_empty() {
         return format!("No property name contains '{query}'.");
     }
-    names.sort();
     let mut report: Vec<String> = names
         .iter()
         .take(LIMIT)
@@ -38,19 +49,63 @@ pub fn summarize(env: &Value, query: &str) -> String {
     report.join("\n\n")
 }
 
-fn property_sources(env: &Value) -> Vec<(&str, &Map<String, Value>)> {
+fn property_sources(env: &Value) -> Vec<Source<'_>> {
     env["propertySources"]
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(|source| Some((source["name"].as_str()?, source["properties"].as_object()?)))
+        .filter_map(|source| {
+            Some(Source {
+                name: source["name"].as_str()?,
+                properties: source["properties"].as_object()?,
+            })
+        })
         .collect()
 }
 
-fn describe(name: &str, sources: &[(&str, &Map<String, Value>)]) -> String {
+fn matching_names<'a>(sources: &[Source<'a>], query: &str) -> Vec<&'a str> {
+    let needle = query.to_lowercase();
+    let (environment, others): (Vec<&Source>, Vec<&Source>) =
+        sources.iter().partition(|source| source.is_environment());
+    let mut names: Vec<&str> = others
+        .iter()
+        .flat_map(|source| source.properties.keys())
+        .map(String::as_str)
+        .filter(|name| name.to_lowercase().contains(&needle))
+        .collect();
+    let variables: Vec<&str> = environment
+        .iter()
+        .flat_map(|source| source.properties.keys())
+        .map(String::as_str)
+        .filter(|variable| variable.to_lowercase().contains(&needle))
+        .filter(|variable| !names.iter().any(|name| sets(variable, name)))
+        .collect();
+    names.extend(variables);
+    names.sort_unstable();
+    names.dedup();
+    names
+}
+
+/// Whether Spring Boot binds the environment variable to the property, e.g. SHOP_PAYMENTURL to shop.payment-url.
+fn sets(variable: &str, property: &str) -> bool {
+    let variable = variable.trim_end_matches('_');
+    variable == variable_name(property, "") || variable == variable_name(property, "_")
+}
+
+fn variable_name(property: &str, dash: &str) -> String {
+    property
+        .split(['.', '[', ']'])
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("_")
+        .replace('-', dash)
+        .to_uppercase()
+}
+
+fn describe(name: &str, sources: &[Source]) -> String {
     let mut definitions = sources
         .iter()
-        .filter_map(|(source, properties)| Some((*source, properties.get(name)?)));
+        .filter_map(|source| Some((source.name, source.get(name)?)));
     let Some((source, property)) = definitions.next() else {
         return name.to_owned();
     };
@@ -117,5 +172,35 @@ mod tests {
             summarize(&env(), "kafka"),
             "No property name contains 'kafka'."
         );
+    }
+
+    fn env_with_variables(variables: Value) -> Value {
+        json!({ "propertySources": [
+            { "name": "systemEnvironment", "properties": variables },
+            { "name": "application.properties", "properties": {
+                "shop.payment-url": { "value": "https://pay.example" },
+                "shop.countries[0]": { "value": "AT" }
+            } }
+        ] })
+    }
+
+    #[test]
+    fn shows_the_environment_variable_that_overrides_a_property() {
+        for variable in ["SHOP_PAYMENTURL", "SHOP_PAYMENT_URL"] {
+            let env = env_with_variables(json!({ variable: { "value": "https://env.example" } }));
+            assert_eq!(
+                summarize(&env, "shop.payment"),
+                "shop.payment-url = https://env.example (from systemEnvironment)\n  \
+                 overrides https://pay.example (from application.properties)"
+            );
+        }
+    }
+
+    #[test]
+    fn matches_environment_variables_of_list_elements() {
+        for variable in ["SHOP_COUNTRIES_0", "SHOP_COUNTRIES_0_"] {
+            let env = env_with_variables(json!({ variable: { "value": "FR" } }));
+            assert!(summarize(&env, "countries").starts_with("shop.countries[0] = FR"));
+        }
     }
 }

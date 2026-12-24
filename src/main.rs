@@ -19,6 +19,7 @@ mod loggers;
 mod mappings;
 mod metrics;
 mod migrations;
+mod osv;
 mod quartz;
 mod request;
 mod scheduledtasks;
@@ -106,6 +107,10 @@ struct Args {
     /// Allow heap_histogram, which makes the application write a heap dump and pauses it meanwhile.
     #[arg(long)]
     allow_heap_dump: bool,
+
+    /// Allow vulnerabilities, which sends the names and versions of the application's libraries to osv.dev.
+    #[arg(long)]
+    osv: bool,
 
     /// Serve MCP over streamable HTTP on this address instead of stdio, e.g. 127.0.0.1:3000. Clients connect to /mcp.
     #[arg(long, env = "SPRIG_HTTP")]
@@ -203,6 +208,7 @@ async fn main() -> Result<()> {
     let permissions = Permissions {
         writes: args.allow_writes,
         heap_dump: args.allow_heap_dump,
+        osv: args.osv,
     };
     let http = args.http;
     let allowed_hosts = args.allowed_host.clone();

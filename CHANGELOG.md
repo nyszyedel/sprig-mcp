@@ -9,6 +9,7 @@
 - `diagnose` tool that looks for problems in all endpoints at once
 - `explain_request` tool that follows a request from the controller mapping through Spring Security
 - `heap_histogram` tool for memory leaks, only available with `--allow-heap-dump`
+- `vulnerabilities` tool for known CVEs from osv.dev, only available with `--osv`
 - `quartz_jobs` tool
 - `dependencies` tool for the library versions in the SBOM
 - `compare_config` tool for the differences between two applications

@@ -30,6 +30,7 @@ A single binary, no JVM or Node.js needed.
 | `logfile` | `/logfile` | What did the application log last, and which lines mention an error or class? |
 | `startup` | `/startup` | Why does the application start slowly, which beans take long to create? |
 | `dependencies` | `/sbom/application` | Which version of a library runs, and which dependency brings it in? |
+| `vulnerabilities` | `/sbom/application`, osv.dev | Which libraries have known CVEs and which version fixes them? Only with `--osv` |
 | `thread_dump` | `/threaddump` | Why does the application hang: which threads are deadlocked or wait for which lock? |
 | `heap_histogram` | `/heapdump` | Which classes fill the memory, and which grew since the last call? Only with `--allow-heap-dump` |
 | `caches` | `/caches` | Which caches exist and which cache manager and store do they use? |
@@ -43,7 +44,7 @@ A single binary, no JVM or Node.js needed.
 
 ## How it works
 
-sprig-mcp runs next to your MCP client and talks to the application only over its Actuator HTTP endpoints. It turns each JSON response into a short text summary, so the agent gets the relevant lines instead of thousands of beans or properties.
+sprig-mcp runs next to your MCP client and talks to the application only over its Actuator HTTP endpoints. Nothing else is contacted, unless you start it with `--osv`. It turns each JSON response into a short text summary, so the agent gets the relevant lines instead of thousands of beans or properties.
 
 ## Example questions
 
@@ -207,6 +208,8 @@ claude mcp add sprig -e SPRIG_USERNAME=admin -e SPRIG_PASSWORD=secret -- sprig-m
 | `--http-token` | `SPRIG_HTTP_TOKEN` | Bearer token that HTTP clients have to send |
 
 All tools only read, unless sprig-mcp is started with `--allow-writes`. That adds `set_log_level`, which changes log levels in the running application until it restarts, and `evict_cache`, which clears a cache. If the application uses Spring Security, the Actuator endpoints also need CSRF protection disabled for POST and DELETE requests.
+
+`vulnerabilities` is only offered with `--osv`, because it sends the names and versions of the libraries to [osv.dev](https://osv.dev). Libraries with the same group as the application are left out, as they are usually private.
 
 `heap_histogram` is only offered with `--allow-heap-dump`, because the application pauses while it writes the heap dump. sprig-mcp counts the objects while it downloads the dump, does not store it and reports only class names and numbers. Spring Boot disables the endpoint by default:
 

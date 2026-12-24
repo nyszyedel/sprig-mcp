@@ -16,8 +16,8 @@ use serde_json::Value;
 
 use crate::{
     actuator::Actuator, beans, caches, conditions, config, configprops, dependencies, diagnosis,
-    health, heap, httpexchanges, info, logfile, loggers, mappings, metrics, migrations, quartz,
-    request, scheduledtasks, security, startup, threaddump,
+    health, heap, httpexchanges, info, logfile, loggers, mappings, metrics, migrations, osv,
+    osv::Osv, quartz, request, scheduledtasks, security, startup, threaddump,
 };
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -201,6 +201,7 @@ pub struct Sprig {
     tool_router: ToolRouter<Self>,
     /// The latest heap histogram of each application.
     heaps: Arc<Mutex<HashMap<String, heap::Snapshot>>>,
+    osv: Osv,
 }
 
 /// What the tools may do besides reading.
@@ -208,6 +209,7 @@ pub struct Sprig {
 pub struct Permissions {
     pub writes: bool,
     pub heap_dump: bool,
+    pub osv: bool,
 }
 
 #[tool_router]
@@ -221,7 +223,7 @@ impl Sprig {
                     .read_only(!changes)
                     .destructive(name == "evict_cache")
                     .idempotent(true)
-                    .open_world(false),
+                    .open_world(name == "vulnerabilities"),
             );
         }
         if !permissions.writes {
@@ -232,6 +234,9 @@ impl Sprig {
         if !permissions.heap_dump {
             tool_router.remove_route("heap_histogram");
         }
+        if !permissions.osv {
+            tool_router.remove_route("vulnerabilities");
+        }
         if apps.len() < 2 {
             tool_router.remove_route("compare_config");
         }
@@ -239,6 +244,7 @@ impl Sprig {
             apps,
             tool_router,
             heaps: Arc::default(),
+            osv: Osv::new(osv::URL),
         }
     }
 
@@ -612,6 +618,24 @@ impl Sprig {
     }
 
     #[tool(
+        description = "Known vulnerabilities (CVEs) of the libraries the running application contains, the most severe first, with the version that fixes them and the dependency that brings the library in. Asks osv.dev. Needs an SBOM in the application."
+    )]
+    async fn vulnerabilities(
+        &self,
+        Parameters(request): Parameters<AppRequest>,
+    ) -> Result<String, String> {
+        let sbom = self
+            .actuator(request.app.as_deref())?
+            .get_with("sbom", &["application"], &[])
+            .await
+            .map_err(|error| sbom_hint(format!("{error:#}")))?;
+        self.osv
+            .report(&dependencies::published(&sbom))
+            .await
+            .map_err(|error| format!("{error:#}"))
+    }
+
+    #[tool(
         description = "Thread dump of the running application, for when it hangs or is slow: deadlocks, blocked and waiting threads grouped by the lock they wait for, the thread holding it and where in the code each thread waits."
     )]
     async fn thread_dump(
@@ -830,6 +854,7 @@ mod tests {
     const ALL: Permissions = Permissions {
         writes: true,
         heap_dump: true,
+        osv: true,
     };
 
     #[test]
@@ -1106,5 +1131,29 @@ mod tests {
         };
         assert!(!histogram().await.contains("since the last call"));
         assert!(histogram().await.contains("since the last call"));
+    }
+
+    #[tokio::test]
+    async fn looks_up_vulnerabilities_only_when_allowed() {
+        assert!(
+            !Sprig::new(apps(), Permissions::default())
+                .tool_router
+                .has_route("vulnerabilities")
+        );
+        let server = wiremock::MockServer::start().await;
+        wiremock::Mock::given(wiremock::matchers::path("/actuator/sbom/application"))
+            .respond_with(wiremock::ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "components": [{ "group": "org.example", "name": "log", "version": "2.0", "purl": "pkg:maven/org.example/log@2.0" }]
+            })))
+            .mount(&server)
+            .await;
+        let database = crate::osv::tests::database().await;
+        let mut sprig = sprig_for(&server).await;
+        sprig.osv = Osv::new(&database.uri());
+        let report = sprig
+            .vulnerabilities(Parameters(AppRequest { app: None }))
+            .await
+            .unwrap();
+        assert!(report.contains("CRITICAL CVE-2026-1 in org.example:log 2.0"));
     }
 }

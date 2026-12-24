@@ -1,8 +1,63 @@
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::{
+    collections::{HashMap, HashSet, VecDeque},
+    fmt,
+};
 
 use serde_json::Value;
 
 const LIMIT: usize = 30;
+
+pub struct Library {
+    /// Group and artifact, e.g. org.apache.tomcat.embed:tomcat-embed-core.
+    pub name: String,
+    pub version: String,
+    pub purl: String,
+    /// The dependencies that bring it in, empty for a direct dependency.
+    pub via: Vec<String>,
+}
+
+impl fmt::Display for Library {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{} {}", self.name, self.version)?;
+        if self.via.is_empty() {
+            Ok(())
+        } else {
+            write!(formatter, " (via {})", self.via.join(" > "))
+        }
+    }
+}
+
+/// Published libraries of a CycloneDX SBOM. Leaves out the group of the application itself, because its modules are private.
+pub fn published(sbom: &Value) -> Vec<Library> {
+    let users = users(sbom);
+    let own_group = sbom["metadata"]["component"]["group"].as_str();
+    sbom["components"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|component| own_group.is_none() || component["group"].as_str() != own_group)
+        .filter_map(|component| {
+            let purl = component["purl"].as_str()?;
+            Some(Library {
+                purl: purl.split('?').next()?.to_owned(),
+                ..library(sbom, component, &users)
+            })
+        })
+        .collect()
+}
+
+fn library(sbom: &Value, component: &Value, users: &HashMap<&str, Vec<&str>>) -> Library {
+    let name = component["name"].as_str().unwrap_or("?");
+    Library {
+        name: match component["group"].as_str() {
+            Some(group) if !group.is_empty() => format!("{group}:{name}"),
+            _ => name.to_owned(),
+        },
+        version: component["version"].as_str().unwrap_or("?").to_owned(),
+        purl: String::new(),
+        via: path(sbom, component, users),
+    }
+}
 
 /// Libraries of a CycloneDX SBOM.
 pub fn summarize(sbom: &Value, query: &str) -> String {
@@ -13,15 +68,13 @@ pub fn summarize(sbom: &Value, query: &str) -> String {
     let users = users(sbom);
     let mut found: Vec<String> = components
         .iter()
-        .filter(|component| coordinates(component).to_lowercase().contains(&needle))
-        .map(|component| {
-            let mut line = coordinates(component);
-            let path = path(sbom, component, &users);
-            if !path.is_empty() {
-                line.push_str(&format!(" (via {})", path.join(" > ")));
-            }
-            line
+        .map(|component| library(sbom, component, &users))
+        .filter(|library| {
+            format!("{} {}", library.name, library.version)
+                .to_lowercase()
+                .contains(&needle)
         })
+        .map(|library| library.to_string())
         .collect();
     if found.is_empty() {
         return format!(
@@ -36,15 +89,6 @@ pub fn summarize(sbom: &Value, query: &str) -> String {
         found.push(format!("... and {more} more. Use a more specific query."));
     }
     found.join("\n")
-}
-
-fn coordinates(component: &Value) -> String {
-    let name = component["name"].as_str().unwrap_or("?");
-    let version = component["version"].as_str().unwrap_or("?");
-    match component["group"].as_str() {
-        Some(group) if !group.is_empty() => format!("{group}:{name} {version}"),
-        _ => format!("{name} {version}"),
-    }
 }
 
 fn users(sbom: &Value) -> HashMap<&str, Vec<&str>> {
@@ -152,5 +196,22 @@ mod tests {
             summarize(&json!({ "spdxVersion": "SPDX-2.3" }), "log4j"),
             "The application's SBOM is not in CycloneDX JSON format."
         );
+    }
+
+    #[test]
+    fn leaves_out_modules_of_the_application() {
+        let sbom = json!({
+            "metadata": { "component": { "bom-ref": "app", "group": "com.example" } },
+            "components": [
+                { "group": "com.example", "name": "billing", "version": "1", "purl": "pkg:maven/com.example/billing@1" },
+                { "group": "org.slf4j", "name": "slf4j-api", "version": "2.0.17", "purl": "pkg:maven/org.slf4j/slf4j-api@2.0.17?type=jar" },
+                { "name": "no-purl", "version": "1" }
+            ]
+        });
+        let published: Vec<String> = published(&sbom)
+            .into_iter()
+            .map(|library| library.purl)
+            .collect();
+        assert_eq!(published, ["pkg:maven/org.slf4j/slf4j-api@2.0.17"]);
     }
 }

@@ -1,10 +1,11 @@
 use serde_json::Value;
 
 const ACTUATOR_HANDLER: &str = "-> Actuator ";
+const METHODS: [&str; 7] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
 
 pub fn summarize(mappings: &Value, filter: Option<&str>) -> String {
     let filter = filter.map(str::to_lowercase);
-    let mut lines: Vec<String> = dispatcher_servlet_mappings(mappings)
+    let mut lines: Vec<String> = all(mappings)
         .filter_map(describe)
         .filter(|line| match &filter {
             Some(filter) => line.to_lowercase().contains(filter),
@@ -19,33 +20,59 @@ pub fn summarize(mappings: &Value, filter: Option<&str>) -> String {
     lines.join("\n")
 }
 
-fn dispatcher_servlet_mappings(mappings: &Value) -> impl Iterator<Item = &Value> {
+/// Mappings of Spring MVC and WebFlux.
+fn all(mappings: &Value) -> impl Iterator<Item = &Value> {
     mappings["contexts"]
         .as_object()
         .into_iter()
         .flat_map(|contexts| contexts.values())
-        .filter_map(|context| context["mappings"]["dispatcherServlets"].as_object())
-        .flat_map(|servlets| servlets.values())
+        .flat_map(|context| {
+            ["dispatcherServlets", "dispatcherHandlers"]
+                .into_iter()
+                .filter_map(|kind| context["mappings"][kind].as_object())
+        })
+        .flat_map(|dispatchers| dispatchers.values())
         .filter_map(Value::as_array)
         .flatten()
 }
 
 fn describe(mapping: &Value) -> Option<String> {
     let handler = mapping["handler"].as_str()?;
-    let conditions = &mapping["details"]["requestMappingConditions"];
-    let patterns = strings(&conditions["patterns"]);
+    let (methods, patterns) = route(mapping);
     let patterns = if patterns.is_empty() {
         mapping["predicate"].as_str()?.to_owned()
     } else {
         patterns.join(", ")
     };
-    let methods = strings(&conditions["methods"]);
     let methods = if methods.is_empty() {
         "ANY".to_owned()
     } else {
         methods.join(",")
     };
     Some(format!("{methods} {patterns} -> {handler}"))
+}
+
+/// HTTP methods and path patterns, for functional endpoints taken from a predicate like (GET && /orders).
+fn route(mapping: &Value) -> (Vec<&str>, Vec<&str>) {
+    let conditions = &mapping["details"]["requestMappingConditions"];
+    if conditions.is_object() {
+        return (
+            strings(&conditions["methods"]),
+            strings(&conditions["patterns"]),
+        );
+    }
+    let parts: Vec<&str> = mapping["predicate"]
+        .as_str()
+        .unwrap_or_default()
+        .split(" && ")
+        .flat_map(|part| part.split(" || "))
+        .map(|part| part.trim_matches(['(', ')']))
+        .collect();
+    let select = |matches: fn(&&str) -> bool| parts.iter().copied().filter(matches).collect();
+    (
+        select(|part| METHODS.contains(part)),
+        select(|part| part.starts_with('/')),
+    )
 }
 
 fn strings(value: &Value) -> Vec<&str> {
@@ -108,6 +135,27 @@ mod tests {
         assert_eq!(
             summarize(&mappings(), Some("/payments")),
             "No request mappings found."
+        );
+    }
+
+    #[test]
+    fn lists_webflux_and_functional_mappings() {
+        let mappings = json!({ "contexts": { "application": { "mappings": { "dispatcherHandlers": { "webHandler": [
+            {
+                "handler": "com.example.OrderController#order(long)",
+                "predicate": "{GET /orders/{id}}",
+                "details": { "requestMappingConditions": { "methods": ["GET"], "patterns": ["/orders/{id}"] } }
+            },
+            {
+                "handler": "com.example.Routes$$Lambda/0x0000@653f399a",
+                "predicate": "((GET || HEAD) && /hello)",
+                "details": { "handlerFunction": {} }
+            }
+        ] } } } } });
+        assert_eq!(
+            summarize(&mappings, None),
+            "GET /orders/{id} -> com.example.OrderController#order(long)\n\
+             GET,HEAD /hello -> com.example.Routes$$Lambda/0x0000@653f399a"
         );
     }
 }

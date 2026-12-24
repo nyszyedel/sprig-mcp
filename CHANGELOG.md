@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `config` shows the environment variable that overrides a property, before it reported the overridden value
+- `mappings` works in WebFlux applications and shows the method of functional endpoints
 - `config` takes a list from the first property source that sets one, like Spring Boot does
 - `config` shows the default of a property that is not set, needs the `configprops` endpoint
 - `diagnose` tool that looks for problems in all endpoints at once

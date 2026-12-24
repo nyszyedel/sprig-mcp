@@ -193,6 +193,16 @@ pub struct CompareConfigRequest {
     app: Option<String>,
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct CompareDependenciesRequest {
+    /// Name of the application to compare with, see the server instructions.
+    other: String,
+    /// Part of the library name, e.g. "jackson". Without it, all libraries are compared.
+    query: Option<String>,
+    /// Name of the first application, the default one if absent.
+    app: Option<String>,
+}
+
 /// Longest time to watch a metric, clients give up on tools that take much longer.
 const MAX_WATCH: u64 = 20;
 
@@ -250,6 +260,7 @@ impl Sprig {
         }
         if apps.len() < 2 {
             tool_router.remove_route("compare_config");
+            tool_router.remove_route("compare_dependencies");
         }
         Self {
             apps,
@@ -343,11 +354,7 @@ impl Sprig {
         &self,
         Parameters(request): Parameters<CompareConfigRequest>,
     ) -> Result<String, String> {
-        let left = select(&self.apps, request.app.as_deref())?;
-        let right = select(&self.apps, Some(&request.other))?;
-        if left.name == right.name {
-            return Err(format!("Pass an application other than '{}'.", left.name));
-        }
+        let (left, right) = self.pair(request.app.as_deref(), &request.other)?;
         let (left_env, right_env) =
             tokio::try_join!(left.actuator.get("env"), right.actuator.get("env"))
                 .map_err(|error| format!("{error:#}"))?;
@@ -639,6 +646,26 @@ impl Sprig {
     }
 
     #[tool(
+        description = "Compares the library versions of two configured applications, e.g. staging and production: different versions and libraries only one of them has. Needs an SBOM in both applications."
+    )]
+    async fn compare_dependencies(
+        &self,
+        Parameters(request): Parameters<CompareDependenciesRequest>,
+    ) -> Result<String, String> {
+        let (left, right) = self.pair(request.app.as_deref(), &request.other)?;
+        let (left_sbom, right_sbom) = tokio::try_join!(
+            left.actuator.get_with("sbom", &["application"], &[]),
+            right.actuator.get_with("sbom", &["application"], &[])
+        )
+        .map_err(|error| sbom_hint(format!("{error:#}")))?;
+        Ok(dependencies::compare(
+            (&left.name, &left_sbom),
+            (&right.name, &right_sbom),
+            request.query.as_deref().unwrap_or_default(),
+        ))
+    }
+
+    #[tool(
         description = "Known vulnerabilities (CVEs) of the libraries the running application contains, the most severe first, with the version that fixes them and the dependency that brings the library in. Asks osv.dev. Needs an SBOM in the application."
     )]
     async fn vulnerabilities(
@@ -728,6 +755,16 @@ impl Sprig {
             .await
             .map_err(|error| format!("{error:#}"))?;
         Ok(format!("Cleared cache {} of {manager}.", request.cache))
+    }
+
+    /// Two different applications to compare.
+    fn pair(&self, app: Option<&str>, other: &str) -> Result<(&App, &App), String> {
+        let left = select(&self.apps, app)?;
+        let right = select(&self.apps, Some(other))?;
+        if left.name == right.name {
+            return Err(format!("Pass an application other than '{}'.", left.name));
+        }
+        Ok((left, right))
     }
 
     async fn fetch(

@@ -79,15 +79,7 @@ pub fn change(first: &Value, second: &Value, elapsed: Duration) -> String {
     )];
     for after in second["measurements"].as_array().into_iter().flatten() {
         let statistic = after["statistic"].as_str().unwrap_or("?");
-        let before = first["measurements"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|before| before["statistic"] == after["statistic"]);
-        let (Some(from), Some(to)) = (
-            before.and_then(|before| before["value"].as_f64()),
-            after["value"].as_f64(),
-        ) else {
+        let (Some(from), Some(to)) = (value(first, statistic), after["value"].as_f64()) else {
             continue;
         };
         let mut line = format!("  {statistic} = {from} -> {to}");
@@ -100,7 +92,21 @@ pub fn change(first: &Value, second: &Value, elapsed: Duration) -> String {
         }
         lines.push(line);
     }
+    let grown = |statistic| Some(value(second, statistic)? - value(first, statistic)?);
+    if let (Some(count), Some(total)) = (grown("COUNT"), grown("TOTAL_TIME"))
+        && count > 0.0
+    {
+        lines.push(format!("  mean of these {count} = {:.4}", total / count));
+    }
     lines.join("\n")
+}
+
+fn value(metric: &Value, statistic: &str) -> Option<f64> {
+    metric["measurements"]
+        .as_array()?
+        .iter()
+        .find(|measurement| measurement["statistic"] == statistic)?["value"]
+        .as_f64()
 }
 
 fn number(value: &Value) -> String {
@@ -157,6 +163,7 @@ mod tests {
         let reading = |count: f64, max: f64, active: f64| {
             json!({ "name": "http.server.requests", "baseUnit": "seconds", "measurements": [
                 { "statistic": "COUNT", "value": count },
+                { "statistic": "TOTAL_TIME", "value": count / 50.0 },
                 { "statistic": "MAX", "value": max },
                 { "statistic": "VALUE", "value": active }
             ] })
@@ -169,8 +176,10 @@ mod tests {
             ),
             "http.server.requests (seconds) within 10.0 s\n  \
              COUNT = 100 -> 125, +2.50 per second\n  \
+             TOTAL_TIME = 2 -> 2.5, +0.05 per second\n  \
              MAX = 0.5 -> 0.5, unchanged\n  \
-             VALUE = 8 -> 3, -5"
+             VALUE = 8 -> 3, -5\n  \
+             mean of these 25 = 0.0200"
         );
     }
 }

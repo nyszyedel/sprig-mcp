@@ -30,6 +30,7 @@ A single binary, no JVM or Node.js needed.
 | `logfile` | `/logfile` | What did the application log last, and which lines mention an error or class? |
 | `startup` | `/startup` | Why does the application start slowly, which beans take long to create? |
 | `dependencies` | `/sbom/application` | Which version of a library runs, and which dependency brings it in? |
+| `compare_dependencies` | `/sbom/application` | Which library versions differ between two applications? Only with several `--app` |
 | `vulnerabilities` | `/sbom/application`, osv.dev | Which libraries have known CVEs and which version fixes them? Only with `--osv` |
 | `thread_dump` | `/threaddump` | Why does the application hang: which threads are deadlocked or wait for which lock? |
 | `heap_histogram` | `/heapdump` | Which classes fill the memory, and which grew since the last call? Only with `--allow-heap-dump` |

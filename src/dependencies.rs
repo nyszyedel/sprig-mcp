@@ -1,5 +1,5 @@
 use std::{
-    collections::{HashMap, HashSet, VecDeque},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque},
     fmt,
 };
 
@@ -89,6 +89,75 @@ pub fn summarize(sbom: &Value, query: &str) -> String {
         found.push(format!("... and {more} more. Use a more specific query."));
     }
     found.join("\n")
+}
+
+/// Libraries that differ between two applications.
+pub fn compare(left: (&str, &Value), right: (&str, &Value), query: &str) -> String {
+    let needle = query.to_lowercase();
+    let (left_versions, right_versions) = (versions(left.1), versions(right.1));
+    let names: BTreeSet<&String> = left_versions
+        .keys()
+        .chain(right_versions.keys())
+        .filter(|name| name.to_lowercase().contains(&needle))
+        .collect();
+    let mut changed = Vec::new();
+    let mut only_left = Vec::new();
+    let mut only_right = Vec::new();
+    for name in &names {
+        match (left_versions.get(*name), right_versions.get(*name)) {
+            (Some(one), Some(other)) if one != other => {
+                changed.push(format!("  {name}: {one} | {other}"));
+            }
+            (Some(version), None) => only_left.push(format!("  {name} {version}")),
+            (None, Some(version)) => only_right.push(format!("  {name} {version}")),
+            _ => {}
+        }
+    }
+    let sections: Vec<String> = [
+        (
+            format!("Different versions, {} | {}:", left.0, right.0),
+            changed,
+        ),
+        (format!("Only in {}:", left.0), only_left),
+        (format!("Only in {}:", right.0), only_right),
+    ]
+    .into_iter()
+    .filter(|(_, lines)| !lines.is_empty())
+    .map(|(title, mut lines)| {
+        let more = lines.len().saturating_sub(LIMIT);
+        lines.truncate(LIMIT);
+        if more > 0 {
+            lines.push(format!("  ... and {more} more. Use a query."));
+        }
+        format!("{title}\n{}", lines.join("\n"))
+    })
+    .collect();
+    if sections.is_empty() {
+        return format!(
+            "{} and {} have the same versions of the {} libraries compared.",
+            left.0,
+            right.0,
+            names.len()
+        );
+    }
+    sections.join("\n\n")
+}
+
+/// Versions by library, several of them joined if a library is there more than once.
+fn versions(sbom: &Value) -> BTreeMap<String, String> {
+    let nobody = HashMap::new();
+    let mut versions: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for component in sbom["components"].as_array().into_iter().flatten() {
+        let library = library(sbom, component, &nobody);
+        versions
+            .entry(library.name)
+            .or_default()
+            .insert(library.version);
+    }
+    versions
+        .into_iter()
+        .map(|(name, versions)| (name, Vec::from_iter(versions).join(", ")))
+        .collect()
 }
 
 fn users(sbom: &Value) -> HashMap<&str, Vec<&str>> {
@@ -213,5 +282,28 @@ mod tests {
             .map(|library| library.purl)
             .collect();
         assert_eq!(published, ["pkg:maven/org.slf4j/slf4j-api@2.0.17"]);
+    }
+
+    #[test]
+    fn compares_two_applications() {
+        let other = json!({ "components": [
+            { "group": "org.springframework.boot", "name": "spring-boot-starter-web", "version": "4.2.0" },
+            { "group": "org.springframework.boot", "name": "spring-boot-starter-jackson", "version": "4.2.0" },
+            { "group": "tools.jackson.core", "name": "jackson-databind", "version": "3.0.2" },
+            { "group": "org.postgresql", "name": "postgresql", "version": "42.7.8" }
+        ] });
+        assert_eq!(
+            compare(("staging", &sbom()), ("production", &other), ""),
+            "Different versions, staging | production:\n  \
+             tools.jackson.core:jackson-databind: 3.1.0 | 3.0.2\n\n\
+             Only in staging:\n  \
+             legacy 1.0\n\n\
+             Only in production:\n  \
+             org.postgresql:postgresql 42.7.8"
+        );
+        assert_eq!(
+            compare(("staging", &sbom()), ("production", &other), "starter"),
+            "staging and production have the same versions of the 2 libraries compared."
+        );
     }
 }

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
 
 - `config` shows the environment variable that overrides a property, before it reported the overridden value
 - `mappings` works in WebFlux applications and shows the method of functional endpoints

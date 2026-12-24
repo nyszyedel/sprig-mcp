@@ -23,11 +23,11 @@ impl<'a> Source<'a> {
     }
 }
 
-pub fn summarize(env: &Value, query: &str) -> String {
+pub fn summarize(env: &Value, query: &str) -> Option<String> {
     let sources = property_sources(env);
     let names = matching_names(&sources, query);
     if names.is_empty() {
-        return format!("No property name contains '{query}'.");
+        return None;
     }
     let mut report: Vec<String> = names
         .iter()
@@ -46,7 +46,7 @@ pub fn summarize(env: &Value, query: &str) -> String {
                 .to_owned(),
         );
     }
-    report.join("\n\n")
+    Some(report.join("\n\n"))
 }
 
 fn property_sources(env: &Value) -> Vec<Source<'_>> {
@@ -156,7 +156,7 @@ mod tests {
     #[test]
     fn shows_effective_value_and_overridden_definitions() {
         assert_eq!(
-            summarize(&env(), "server.port"),
+            summarize(&env(), "server.port").unwrap(),
             "server.port = 9090 (from systemProperties)\n  \
              overrides 8080 (from Config resource 'class path resource [application.properties]', class path resource [application.properties] - 1:13)"
         );
@@ -164,7 +164,7 @@ mod tests {
 
     #[test]
     fn explains_how_to_unmask_values() {
-        let report = summarize(&env(), "datasource");
+        let report = summarize(&env(), "datasource").unwrap();
         assert!(report.starts_with("spring.datasource.url = ******"));
         assert!(report.ends_with(
             "management.endpoint.env.show-values=always (or when-authorized) to see them."
@@ -173,10 +173,7 @@ mod tests {
 
     #[test]
     fn reports_when_nothing_matches() {
-        assert_eq!(
-            summarize(&env(), "kafka"),
-            "No property name contains 'kafka'."
-        );
+        assert_eq!(summarize(&env(), "kafka"), None);
     }
 
     fn env_with_variables(variables: Value) -> Value {
@@ -194,7 +191,7 @@ mod tests {
         for variable in ["SHOP_PAYMENTURL", "SHOP_PAYMENT_URL"] {
             let env = env_with_variables(json!({ variable: { "value": "https://env.example" } }));
             assert_eq!(
-                summarize(&env, "shop.payment"),
+                summarize(&env, "shop.payment").unwrap(),
                 "shop.payment-url = https://env.example (from systemEnvironment)\n  \
                  overrides https://pay.example (from application.properties)"
             );
@@ -205,7 +202,11 @@ mod tests {
     fn matches_environment_variables_of_list_elements() {
         for variable in ["SHOP_COUNTRIES_0", "SHOP_COUNTRIES_0_"] {
             let env = env_with_variables(json!({ variable: { "value": "FR" } }));
-            assert!(summarize(&env, "countries").starts_with("shop.countries[0] = FR"));
+            assert!(
+                summarize(&env, "countries")
+                    .unwrap()
+                    .starts_with("shop.countries[0] = FR")
+            );
         }
     }
 
@@ -214,7 +215,7 @@ mod tests {
         let env =
             env_with_variables(json!({ "SPRING_DATASOURCE_URL": { "value": "jdbc:h2:mem:" } }));
         assert_eq!(
-            summarize(&env, "spring.datasource.url"),
+            summarize(&env, "spring.datasource.url").unwrap(),
             "SPRING_DATASOURCE_URL = jdbc:h2:mem: (from systemEnvironment)"
         );
     }

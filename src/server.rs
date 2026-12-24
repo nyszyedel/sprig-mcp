@@ -9,8 +9,9 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::{
-    actuator::Actuator, beans, caches, conditions, config, health, httpexchanges, info, logfile,
-    loggers, mappings, metrics, migrations, scheduledtasks, security, startup, threaddump,
+    actuator::Actuator, beans, caches, conditions, config, configprops, health, httpexchanges,
+    info, logfile, loggers, mappings, metrics, migrations, scheduledtasks, security, startup,
+    threaddump,
 };
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -209,16 +210,32 @@ impl Sprig {
     }
 
     #[tool(
-        description = "Configuration properties whose name contains the query: the effective value, the property source it comes from and the definitions it overrides."
+        description = "Configuration properties whose name contains the query: the effective value, the property source it comes from and the definitions it overrides. For properties that are not set, the default the application uses."
     )]
     async fn config(
         &self,
         Parameters(request): Parameters<ConfigRequest>,
     ) -> Result<String, String> {
-        self.fetch(request.app.clone(), "env", |value| {
-            config::summarize(value, &request.query)
+        let actuator = self.actuator(request.app.as_deref())?;
+        let env = actuator
+            .get("env")
+            .await
+            .map_err(|error| format!("{error:#}"))?;
+        if let Some(summary) = config::summarize(&env, &request.query) {
+            return Ok(summary);
+        }
+        let not_set = format!("No property name contains '{}'.", request.query);
+        let defaults = actuator
+            .get("configprops")
+            .await
+            .map(|configprops| configprops::summarize(&configprops, &request.query));
+        Ok(match defaults {
+            Ok(Some(defaults)) => {
+                format!("No property source sets it, the application uses:\n{defaults}")
+            }
+            Ok(None) => not_set,
+            Err(_) => format!("{not_set} Expose the 'configprops' endpoint to see default values."),
         })
-        .await
     }
 
     #[tool(
@@ -752,5 +769,50 @@ mod tests {
             .await
             .unwrap_err();
         assert!(error.contains("BufferingApplicationStartup"));
+    }
+
+    async fn config_answer(server: &wiremock::MockServer) -> String {
+        wiremock::Mock::given(wiremock::matchers::path("/actuator/env"))
+            .respond_with(
+                wiremock::ResponseTemplate::new(200)
+                    .set_body_json(serde_json::json!({ "propertySources": [] })),
+            )
+            .mount(server)
+            .await;
+        let request = ConfigRequest {
+            query: "server.shutdown".to_owned(),
+            app: None,
+        };
+        sprig_for(server)
+            .await
+            .config(Parameters(request))
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn shows_the_default_of_a_property_that_is_not_set() {
+        let server = wiremock::MockServer::start().await;
+        wiremock::Mock::given(wiremock::matchers::path("/actuator/configprops"))
+            .respond_with(wiremock::ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "contexts": { "application": { "beans": { "server": {
+                    "prefix": "server", "properties": { "shutdown": "GRACEFUL" }, "inputs": { "shutdown": {} }
+                } } } }
+            })))
+            .mount(&server)
+            .await;
+        assert_eq!(
+            config_answer(&server).await,
+            "No property source sets it, the application uses:\nserver.shutdown = GRACEFUL (default)"
+        );
+    }
+
+    #[tokio::test]
+    async fn answers_without_defaults_when_configprops_is_not_exposed() {
+        let server = wiremock::MockServer::start().await;
+        assert_eq!(
+            config_answer(&server).await,
+            "No property name contains 'server.shutdown'. Expose the 'configprops' endpoint to see default values."
+        );
     }
 }

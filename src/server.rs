@@ -705,7 +705,7 @@ impl Sprig {
         Parameters(request): Parameters<ExceptionsRequest>,
     ) -> Result<String, String> {
         self.actuator(request.app.as_deref())?
-            .tail("logfile", EXCEPTION_BYTES)
+            .tail("logfile", exceptions::LOG_BYTES)
             .await
             .map(|log| exceptions::summarize(&log, request.query.as_deref()))
             .map_err(|error| logfile_hint(format!("{error:#}")))
@@ -916,7 +916,6 @@ impl ServerHandler for Sprig {
 }
 
 const LOG_BYTES: usize = 256 * 1024;
-const EXCEPTION_BYTES: usize = 2 * 1024 * 1024;
 
 /// Tools that change the running application.
 const WRITE_TOOLS: [&str; 2] = ["set_log_level", "evict_cache"];

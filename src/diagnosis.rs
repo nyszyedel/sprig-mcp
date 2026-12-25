@@ -3,8 +3,8 @@ use std::time::Duration;
 use serde_json::Value;
 
 use crate::{
-    actuator::Actuator, health, httpexchanges, metrics, migrations, scheduledtasks, security,
-    threaddump,
+    actuator::Actuator, exceptions, health, httpexchanges, metrics, migrations, scheduledtasks,
+    security, threaddump,
 };
 
 const HEAP_LIMIT: f64 = 0.9;
@@ -32,7 +32,7 @@ pub async fn run(actuator: &Actuator) -> Result<String, String> {
         actuator.get("securityfilterchains"),
         heap(actuator),
         gauge(actuator, "hikaricp.connections.pending", &[]),
-        gauge(actuator, "logback.events", &[("tag", "level:error")]),
+        logged_errors(actuator),
     );
     let check = |name, result: anyhow::Result<Value>, problems: fn(&Value) -> Vec<String>| Check {
         name,
@@ -68,9 +68,7 @@ pub async fn run(actuator: &Actuator) -> Result<String, String> {
         },
         Check {
             name: "logged errors",
-            result: log.map(|errors| {
-                positive(errors, "errors logged since the start, see exceptions")
-            }),
+            result: log,
         },
     ]))
 }
@@ -130,6 +128,24 @@ async fn heap(actuator: &Actuator) -> Result<(f64, f64), String> {
         gauge(actuator, "jvm.memory.used", &heap),
         gauge(actuator, "jvm.memory.max", &heap)
     )
+}
+
+/// The exceptions in the log, or only the number of errors if the log is not exposed or has no stack traces.
+async fn logged_errors(actuator: &Actuator) -> Result<Vec<String>, String> {
+    let (log, errors) = tokio::join!(
+        actuator.tail("logfile", exceptions::LOG_BYTES),
+        gauge(actuator, "logback.events", &[("tag", "level:error")]),
+    );
+    let found = log.map(|log| exceptions::problems(&log));
+    match (found, errors) {
+        (Ok(found), errors) if !found.is_empty() || errors.is_err() => Ok(found),
+        (_, errors) => errors.map(|errors| {
+            positive(
+                errors,
+                "errors logged since the start, see logfile with filter ERROR",
+            )
+        }),
+    }
 }
 
 async fn server_errors(actuator: &Actuator) -> Result<f64, String> {
@@ -229,6 +245,29 @@ mod tests {
                 .unwrap()
                 .starts_with("No problems found.\nChecked: health, threads.\n")
         );
+    }
+
+    #[tokio::test]
+    async fn names_the_exceptions_in_the_log() {
+        let server = MockServer::start().await;
+        answer(&server, "health", json!({ "status": "UP" })).await;
+        let errors = json!({ "measurements": [{ "statistic": "COUNT", "value": 4.0 }] });
+        answer(&server, "metrics/logback.events", errors).await;
+        assert!(
+            diagnose(&server)
+                .await
+                .unwrap()
+                .contains("- logged errors: 4 errors logged since the start")
+        );
+
+        let log = "ERROR failed\ncom.example.OrderException: no stock\n\tat com.example.Orders.find(Orders.java:2)\n";
+        Mock::given(path("/actuator/logfile"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(log))
+            .mount(&server)
+            .await;
+        assert!(diagnose(&server).await.unwrap().starts_with(
+            "1 problem found:\n- logged errors: 1x com.example.OrderException: no stock at com.example.Orders.find(Orders.java:2)\n"
+        ));
     }
 
     #[tokio::test]

@@ -9,6 +9,9 @@ use crate::profile;
 
 const LIMIT: usize = 15;
 const OLD_LIMIT: usize = 5;
+const PROBLEMS: usize = 3;
+/// How much of the end of the log to read.
+pub const LOG_BYTES: usize = 2 * 1024 * 1024;
 const MESSAGE_LENGTH: usize = 300;
 /// How far a message may stretch over several lines between the exception and its first frame.
 const MESSAGE_LINES: usize = 30;
@@ -67,6 +70,33 @@ pub fn summarize(log: &str, query: Option<&str>) -> String {
         lines.extend(list(&old, OLD_LIMIT));
     }
     lines.join("\n")
+}
+
+/// The most frequent exceptions since the last start, each in one line.
+pub fn problems(log: &str) -> Vec<String> {
+    let lines: Vec<String> = log.lines().flat_map(expand).collect();
+    let start = lines.iter().rposition(|line| is_start(line));
+    let groups = Group::all(&lines[start.unwrap_or_default()..], "");
+    let mut problems: Vec<String> = groups
+        .iter()
+        .take(PROBLEMS)
+        .map(|group| {
+            let trace = &group.last;
+            format!(
+                "{}x {} at {}",
+                group.count,
+                trace.root().describe(),
+                trace.place()
+            )
+        })
+        .collect();
+    if groups.len() > PROBLEMS {
+        problems.push(format!(
+            "{} more exceptions, see exceptions",
+            groups.len() - PROBLEMS
+        ));
+    }
+    problems
 }
 
 fn list(groups: &[Group], limit: usize) -> Vec<String> {
@@ -384,6 +414,10 @@ Only before the last start, maybe fixed since:
 1x com.example.OrderException
   at com.example.Orders.find(Orders.java:1)
   last: ERROR failed"
+        );
+        assert_eq!(
+            problems(&log),
+            ["1x com.example.OrderException at com.example.Orders.find(Orders.java:2)"]
         );
         let restarted = summarize(&(log + start), None);
         assert!(

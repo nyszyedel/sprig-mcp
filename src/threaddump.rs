@@ -131,6 +131,11 @@ fn frame(thread: &Value) -> String {
     else {
         return "unknown location".to_owned();
     };
+    location(frame)
+}
+
+/// Class, method and line of a stack frame.
+pub fn location(frame: &Value) -> String {
     let class = frame["className"].as_str().unwrap_or("?");
     let method = frame["methodName"].as_str().unwrap_or("?");
     match (frame["fileName"].as_str(), frame["lineNumber"].as_i64()) {

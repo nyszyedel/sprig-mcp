@@ -11,6 +11,7 @@
 - `heap_histogram` tool for memory leaks, only available with `--allow-heap-dump`
 - `vulnerabilities` tool for known CVEs from osv.dev, only available with `--osv`
 - `slow_endpoints` tool for the duration and errors of every endpoint, or of the requests to other services
+- `profile` tool that samples thread dumps to show which methods use the CPU or wait
 - `quartz_jobs` tool
 - `dependencies` tool for the library versions in the SBOM
 - `compare_config` tool for the differences between two applications

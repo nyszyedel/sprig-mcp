@@ -35,6 +35,7 @@ A single binary, no JVM or Node.js needed.
 | `compare_security` | `/securityfilterchains` | Which endpoints are open or have other rules in one of two applications? Only with several `--app`, needs [spring-security-inspector](https://github.com/nyszyedel/spring-security-inspector) 1.0 |
 | `vulnerabilities` | `/sbom/application`, osv.dev | Which libraries have known CVEs and which version fixes them? Only with `--osv` |
 | `thread_dump` | `/threaddump` | Why does the application hang: which threads are deadlocked or wait for which lock? |
+| `profile` | `/threaddump` | Which methods use the CPU or wait right now? Samples for some seconds, without an agent in the application |
 | `heap_histogram` | `/heapdump` | Which classes fill the memory, and which grew since the last call? Only with `--allow-heap-dump` |
 | `caches` | `/caches` | Which caches exist and which cache manager and store do they use? |
 | `security` | `/securityfilterchains` | Which filter chains and authorization rules exist, which chains are never reached, which method security annotations are not checked, which endpoints are open? |

@@ -20,7 +20,7 @@ use serde_json::Value;
 use crate::{
     actuator::Actuator, beans, caches, conditions, config, configprops, dependencies, diagnosis,
     health, heap, httpexchanges, info, logfile, loggers, mappings, metrics, migrations, osv,
-    osv::Osv, quartz, request, scheduledtasks, security, startup, threaddump, traffic,
+    osv::Osv, profile, quartz, request, scheduledtasks, security, startup, threaddump, traffic,
 };
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -194,6 +194,14 @@ pub struct CompareConfigRequest {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct ProfileRequest {
+    /// How long to watch, 5 seconds if absent, at most 20.
+    seconds: Option<u64>,
+    /// Name of the application, the default one if absent.
+    app: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct SlowEndpointsRequest {
     /// Part of the path, e.g. "orders". Without it, all endpoints except the Actuator are shown.
     query: Option<String>,
@@ -221,7 +229,7 @@ pub struct CompareSecurityRequest {
     app: Option<String>,
 }
 
-/// Longest time to watch a metric, clients give up on tools that take much longer.
+/// Longest time to watch the application, clients give up on tools that take much longer.
 const MAX_WATCH: u64 = 20;
 
 #[derive(Debug, Clone)]
@@ -745,6 +753,22 @@ impl Sprig {
     ) -> Result<String, String> {
         self.fetch(request.app, "threaddump", threaddump::summarize)
             .await
+    }
+
+    #[tool(
+        description = "Where the application spends its time right now: takes thread dumps for some seconds and counts in which methods of the application the threads run or wait, e.g. to find what uses the CPU or which query is slow. Call it while the slow work happens. Virtual threads are not included."
+    )]
+    async fn profile(
+        &self,
+        Parameters(request): Parameters<ProfileRequest>,
+    ) -> Result<String, String> {
+        let seconds = request.seconds.unwrap_or(5).clamp(1, MAX_WATCH);
+        profile::run(
+            self.actuator(request.app.as_deref())?,
+            Duration::from_secs(seconds),
+        )
+        .await
+        .map_err(|error| format!("{error:#}"))
     }
 
     #[tool(

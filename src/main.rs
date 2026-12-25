@@ -20,6 +20,7 @@ mod mappings;
 mod metrics;
 mod migrations;
 mod osv;
+mod profile;
 mod prompts;
 mod quartz;
 mod request;

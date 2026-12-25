@@ -698,7 +698,7 @@ impl Sprig {
     }
 
     #[tool(
-        description = "Exceptions in the application's log, counted by root cause and by the place in the code of the application that threw them. Better than logfile to find out which errors occur. Reads the last 2 MB of the log, plain text or JSON. Needs logging.file.name or logging.file.path in the application."
+        description = "Exceptions in the application's log, counted by root cause and by the place in the code of the application that threw them, separated into those since its last start and older ones. Better than logfile to find out which errors occur. Reads the last 2 MB of the log, plain text or JSON. Needs logging.file.name or logging.file.path in the application."
     )]
     async fn exceptions(
         &self,

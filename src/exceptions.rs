@@ -8,6 +8,7 @@ use serde_json::Value;
 use crate::profile;
 
 const LIMIT: usize = 15;
+const OLD_LIMIT: usize = 5;
 const MESSAGE_LENGTH: usize = 300;
 /// How far a message may stretch over several lines between the exception and its first frame.
 const MESSAGE_LINES: usize = 30;
@@ -34,41 +35,75 @@ struct Group {
 /// The stack traces in a log, those with the same root cause and place in the code counted as one.
 pub fn summarize(log: &str, query: Option<&str>) -> String {
     let needle = query.unwrap_or_default().to_lowercase();
-    let mut groups: Vec<Group> = Vec::new();
-    let mut positions: HashMap<(String, String), usize> = HashMap::new();
-    for trace in traces(log).filter(|trace| trace.contains(&needle)) {
-        let key = (trace.root().class.clone(), trace.place().to_owned());
-        match positions.get(&key) {
-            Some(&position) => {
-                groups[position].count += 1;
-                groups[position].last = trace;
-            }
-            None => {
-                positions.insert(key, groups.len());
-                groups.push(Group {
-                    count: 1,
-                    last: trace,
-                });
-            }
-        }
-    }
-    if groups.is_empty() {
+    let lines: Vec<String> = log.lines().flat_map(expand).collect();
+    let start = lines.iter().rposition(|line| is_start(line));
+    let (old, current) = lines.split_at(start.unwrap_or_default());
+    let current = Group::all(current, &needle);
+    let mut old = Group::all(old, &needle);
+    old.retain(|group| {
+        current
+            .iter()
+            .all(|other| other.last.key() != group.last.key())
+    });
+    if current.is_empty() && old.is_empty() {
         return match query {
             Some(query) => format!("No stack trace at the end of the log contains '{query}'."),
             None => "No stack traces at the end of the log.".to_owned(),
         };
     }
-    groups.sort_by_key(|group| std::cmp::Reverse(group.count));
-    let more = groups.len().saturating_sub(LIMIT);
-    let mut lines = vec!["Exceptions at the end of the log, the most frequent first:".to_owned()];
-    lines.extend(groups.iter().take(LIMIT).map(Group::describe));
-    if more > 0 {
-        lines.push(format!("... and {more} more. Use a query."));
+    let since = match start {
+        Some(_) => "since the last start of the application",
+        None => "at the end of the log",
+    };
+    let mut lines = Vec::new();
+    if current.is_empty() {
+        lines.push(format!("No such exceptions {since}."));
+    } else {
+        lines.push(format!("Exceptions {since}, the most frequent first:"));
+        lines.extend(list(&current, LIMIT));
+    }
+    if !old.is_empty() {
+        lines.push("Only before the last start, maybe fixed since:".to_owned());
+        lines.extend(list(&old, OLD_LIMIT));
     }
     lines.join("\n")
 }
 
+fn list(groups: &[Group], limit: usize) -> Vec<String> {
+    let mut lines: Vec<String> = groups.iter().take(limit).map(Group::describe).collect();
+    if groups.len() > limit {
+        lines.push(format!(
+            "... and {} more. Use a query.",
+            groups.len() - limit
+        ));
+    }
+    lines
+}
+
+/// The first line Spring Boot logs, e.g. "Starting ShopApplication v1.0 using Java 25 with PID 42".
+fn is_start(line: &str) -> bool {
+    ["Starting ", " using Java ", " with PID "]
+        .iter()
+        .all(|part| line.contains(part))
+}
+
 impl Group {
+    /// The most frequent group first.
+    fn all(lines: &[String], needle: &str) -> Vec<Self> {
+        let mut groups: HashMap<(String, String), Self> = HashMap::new();
+        for trace in traces(lines).filter(|trace| trace.contains(needle)) {
+            let (class, place) = trace.key();
+            let key = (class.to_owned(), place.to_owned());
+            let count = groups.get(&key).map_or(0, |group| group.count) + 1;
+            groups.insert(key, Self { count, last: trace });
+        }
+        let mut groups: Vec<Self> = groups.into_values().collect();
+        groups.sort_by(|left, right| {
+            (right.count.cmp(&left.count)).then_with(|| left.last.key().cmp(&right.last.key()))
+        });
+        groups
+    }
+
     fn describe(&self) -> String {
         let trace = &self.last;
         let root = trace.root();
@@ -89,6 +124,11 @@ impl Group {
 }
 
 impl Trace {
+    /// What makes two traces the same problem.
+    fn key(&self) -> (&str, &str) {
+        (&self.root().class, self.place())
+    }
+
     fn root(&self) -> &Cause {
         self.causes.last().expect("a trace has at least one cause")
     }
@@ -147,8 +187,7 @@ impl Cause {
     }
 }
 
-fn traces(log: &str) -> impl Iterator<Item = Trace> {
-    let lines: Vec<String> = log.lines().flat_map(expand).collect();
+fn traces(lines: &[String]) -> impl Iterator<Item = Trace> {
     let mut position = 0;
     iter::from_fn(move || {
         while position < lines.len() {
@@ -157,10 +196,10 @@ fn traces(log: &str) -> impl Iterator<Item = Trace> {
                 continue;
             }
             let first_frame = position;
-            while position < lines.len() && belongs_to_trace(&lines, position) {
+            while position < lines.len() && belongs_to_trace(lines, position) {
                 position += 1;
             }
-            if let Some(trace) = read(&lines, first_frame, position) {
+            if let Some(trace) = read(lines, first_frame, position) {
                 return Some(trace);
             }
         }
@@ -321,6 +360,35 @@ java.net.ConnectException
   at com.example.Orders.find(Orders.java:12)
   wrapped in jakarta.servlet.ServletException
   last: 2026-12-25T09:00:00 ERROR [main] Servlet.service() threw exception"
+        );
+    }
+
+    #[test]
+    fn separates_exceptions_before_the_last_start() {
+        let start =
+            "INFO 42 --- [main] demo.App : Starting App v1.0 using Java 25 with PID 42 (app.jar)\n";
+        let trace = |line| {
+            format!(
+                "ERROR failed\ncom.example.OrderException\n\tat com.example.Orders.find(Orders.java:{line})\n"
+            )
+        };
+        let log = [start, &trace(1), &trace(2), &trace(2), start, &trace(2)].concat();
+        let summary = summarize(&log, None);
+        assert_eq!(
+            summary,
+            "Exceptions since the last start of the application, the most frequent first:
+1x com.example.OrderException
+  at com.example.Orders.find(Orders.java:2)
+  last: ERROR failed
+Only before the last start, maybe fixed since:
+1x com.example.OrderException
+  at com.example.Orders.find(Orders.java:1)
+  last: ERROR failed"
+        );
+        let restarted = summarize(&(log + start), None);
+        assert!(
+            restarted.starts_with("No such exceptions since the last start"),
+            "{restarted}"
         );
     }
 

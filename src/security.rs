@@ -30,6 +30,17 @@ pub fn summarize(report: &Value) -> String {
                 .join("\n")
         ));
     }
+    let rules = items(&report["shadowedRules"]);
+    if !rules.is_empty() {
+        sections.push(format!(
+            "Rules that never apply:\n{}",
+            rules
+                .iter()
+                .map(|entry| format!("  {}", shadowed_rule(entry)))
+                .collect::<Vec<_>>()
+                .join("\n")
+        ));
+    }
     let methods = items(&report["securedMethods"]);
     if !methods.is_empty() {
         sections.push(format!(
@@ -286,6 +297,20 @@ fn shadowed_chain(entry: &Value) -> String {
     )
 }
 
+/// Reported by spring-security-inspector 1.0 and later.
+fn shadowed_rule(entry: &Value) -> String {
+    let chain = match entry["chain"].as_str() {
+        Some(bean) => bean.to_owned(),
+        None => format!("chain #{}", entry["order"]),
+    };
+    format!(
+        "{} for {} in {chain} never applies: {} comes first and matches these requests.",
+        text(&entry["rule"]["access"]),
+        text(&entry["pattern"]),
+        rule(&entry["shadowedBy"])
+    )
+}
+
 fn secured_method(method: &Value) -> String {
     let name = format!("{}.{}", text(&method["beanName"]), text(&method["method"]));
     let ignored = strings(&method["ignoredAnnotations"]);
@@ -343,6 +368,7 @@ pub fn problems(report: &Value) -> Vec<String> {
     items(&report["shadowed"])
         .iter()
         .map(shadowed_chain)
+        .chain(items(&report["shadowedRules"]).iter().map(shadowed_rule))
         .chain(ignored)
         .chain(exposed)
         .collect()
@@ -473,6 +499,18 @@ mod tests {
                 "@Secured on orders.cancel() is not checked, this kind of method security is not enabled"
             ]
         );
+    }
+
+    #[test]
+    fn finds_rules_that_never_apply() {
+        let report = json!({ "chains": [], "shadowedRules": [{
+            "chain": "api", "order": 0, "pattern": "/api/admin/**",
+            "rule": { "requestMatcher": "PathPattern [/api/admin/**]", "access": "hasRole('ADMIN')" },
+            "shadowedBy": { "requestMatcher": "PathPattern [/api/**]", "access": "authenticated" }
+        }] });
+        let expected = "hasRole('ADMIN') for /api/admin/** in api never applies: PathPattern [/api/**] -> authenticated comes first and matches these requests.";
+        assert_eq!(problems(&report), [expected]);
+        assert!(summarize(&report).ends_with(&format!("Rules that never apply:\n  {expected}")));
     }
 
     #[test]

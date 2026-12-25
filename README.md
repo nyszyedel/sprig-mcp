@@ -100,7 +100,7 @@ Windows:
 powershell -ExecutionPolicy Bypass -c "irm https://github.com/nyszyedel/sprig-mcp/releases/latest/download/sprig-mcp-installer.ps1 | iex"
 ```
 
-Or download a binary from the [releases](https://github.com/nyszyedel/sprig-mcp/releases), or build it from source with `cargo install --git https://github.com/nyszyedel/sprig-mcp`.
+Or download a binary from the [releases](https://github.com/nyszyedel/sprig-mcp/releases), or build it from source with `cargo install sprig-mcp --locked`. For the latest changes that are not released yet use `cargo install --git https://github.com/nyszyedel/sprig-mcp`.
 
 ## Usage
 

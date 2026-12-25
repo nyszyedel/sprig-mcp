@@ -4,6 +4,7 @@
 
 - `exceptions` tool that counts the exceptions in the log by root cause and place in the code, those since the last start of the application first
 - `diagnose` names the most frequent exceptions if the log file is exposed
+- `explain_request` shows the exceptions of the controller method if the log file is exposed
 - `simulate_request` and `explain_request` take the origin of a web page and tell whether CORS blocks its request and why, needs spring-security-inspector 1.0
 - `explain_request` knows whether the chain ignores a path for CSRF, needs spring-security-inspector 1.0
 

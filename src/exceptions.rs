@@ -72,11 +72,11 @@ pub fn summarize(log: &str, query: Option<&str>) -> String {
     lines.join("\n")
 }
 
-/// The most frequent exceptions since the last start, each in one line.
-pub fn problems(log: &str) -> Vec<String> {
+/// The most frequent exceptions since the last start with the query in their trace, each in one line.
+pub fn problems(log: &str, query: &str) -> Vec<String> {
     let lines: Vec<String> = log.lines().flat_map(expand).collect();
     let start = lines.iter().rposition(|line| is_start(line));
-    let groups = Group::all(&lines[start.unwrap_or_default()..], "");
+    let groups = Group::all(&lines[start.unwrap_or_default()..], &query.to_lowercase());
     let mut problems: Vec<String> = groups
         .iter()
         .take(PROBLEMS)
@@ -416,7 +416,7 @@ Only before the last start, maybe fixed since:
   last: ERROR failed"
         );
         assert_eq!(
-            problems(&log),
+            problems(&log, "Orders.find("),
             ["1x com.example.OrderException at com.example.Orders.find(Orders.java:2)"]
         );
         let restarted = summarize(&(log + start), None);

@@ -136,7 +136,7 @@ async fn logged_errors(actuator: &Actuator) -> Result<Vec<String>, String> {
         actuator.tail("logfile", exceptions::LOG_BYTES),
         gauge(actuator, "logback.events", &[("tag", "level:error")]),
     );
-    let found = log.map(|log| exceptions::problems(&log));
+    let found = log.map(|log| exceptions::problems(&log, ""));
     match (found, errors) {
         (Ok(found), errors) if !found.is_empty() || errors.is_err() => Ok(found),
         (_, errors) => errors.map(|errors| {

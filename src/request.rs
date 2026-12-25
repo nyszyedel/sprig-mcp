@@ -2,7 +2,7 @@ use std::cmp::Ordering;
 
 use serde_json::Value;
 
-use crate::{actuator::Actuator, mappings, security};
+use crate::{actuator::Actuator, exceptions, mappings, security};
 
 pub struct Request<'a> {
     pub method: &'a str,
@@ -46,6 +46,12 @@ pub async fn explain(actuator: &Actuator, request: &Request<'_>) -> Result<Strin
     }
     if let Some(pattern) = handlers.pattern() {
         lines.push(history(actuator, request.method, pattern).await);
+    }
+    if let Some(method) = handlers.method()
+        && let Ok(log) = actuator.tail("logfile", exceptions::LOG_BYTES).await
+    {
+        let failures = exceptions::problems(&log, &method);
+        lines.extend(failures.iter().map(|failure| format!("Failed: {failure}")));
     }
     Ok(lines.join("\n"))
 }
@@ -105,6 +111,12 @@ impl<'a> Handlers<'a> {
 
     fn pattern(&self) -> Option<&'a str> {
         self.matching.as_ref().map(|route| route.pattern)
+    }
+
+    /// The controller method as it starts in a stack trace, "Orders.find(" for "Orders#find(long)".
+    fn method(&self) -> Option<String> {
+        let (class, method) = self.matching.as_ref()?.handler.split_once('#')?;
+        Some(format!("{class}.{}(", method.split('(').next()?))
     }
 }
 
@@ -389,6 +401,39 @@ mod tests {
              Security: DELETE /admin/users/bob by a user with ROLE_USER: GRANTED\n  handled by #0 api for any request\n\
              CSRF: the chain checks CSRF tokens, a DELETE request without one is rejected with 403 even if access is granted, unless the chain ignores this path\n\
              So far: 4 requests, 50 ms on average, status 403"
+        );
+    }
+
+    #[tokio::test]
+    async fn shows_the_exceptions_of_the_controller_method() {
+        let server = MockServer::start().await;
+        let failure = |method: &str| {
+            format!(
+                "ERROR failed\njava.lang.IllegalStateException: {method} broke\n\tat Stock.check(Stock.java:7)\n\tat Orders.{method}(Orders.java:9)\n"
+            )
+        };
+        let log = failure("order") + &failure("export");
+        Mock::given(path("/actuator/mappings"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(mappings()))
+            .mount(&server)
+            .await;
+        Mock::given(path("/actuator/logfile"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(log))
+            .mount(&server)
+            .await;
+        let actuator = Actuator::new(&format!("{}/actuator", server.uri()), Auth::None).unwrap();
+        let request = Request {
+            method: "GET",
+            path: "/orders/5",
+            roles: "",
+            authorities: "",
+            origin: "",
+            headers: "",
+        };
+        let answer = explain(&actuator, &request).await.unwrap();
+        assert!(
+            answer.ends_with("\nFailed: 1x java.lang.IllegalStateException: order broke at Stock.check(Stock.java:7)"),
+            "{answer}"
         );
     }
 

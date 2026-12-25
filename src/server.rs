@@ -478,7 +478,7 @@ impl Sprig {
     }
 
     #[tool(
-        description = "Explains what happens to a request without sending it: which controller method handles it or why none does (404, 405), which security filter chain applies and whether access is granted, whether a CSRF token is needed, whether CORS blocks it if an origin is given, and how such requests went so far. A good first step for a request that fails."
+        description = "Explains what happens to a request without sending it: which controller method handles it or why none does (404, 405), which security filter chain applies and whether access is granted, whether a CSRF token is needed, whether CORS blocks it if an origin is given, and how such requests went so far, with the exceptions of the controller method if the log file is exposed. A good first step for a request that fails."
     )]
     async fn explain_request(
         &self,

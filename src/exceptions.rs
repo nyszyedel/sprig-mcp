@@ -177,12 +177,10 @@ fn expand(line: &str) -> VecDeque<String> {
     let Some(json) = json else {
         return VecDeque::from([line.to_owned()]);
     };
-    let text = |pointers: &[&str]| {
-        pointers
-            .iter()
-            .find_map(|pointer| json.pointer(pointer).and_then(Value::as_str))
-            .unwrap_or_default()
-            .to_owned()
+    let text = |pointers: &[&str]| match pointers.iter().find_map(|pointer| json.pointer(pointer)) {
+        Some(Value::String(text)) => text.clone(),
+        Some(Value::Number(seconds)) => seconds.to_string(),
+        _ => String::new(),
     };
     let trace = text(&[
         "/error/stack_trace",
@@ -361,6 +359,12 @@ java.net.ConnectException
         let logstash = serde_json::json!({
             "@timestamp": "2026-12-25T09:01:00Z", "message": "Payment failed", "stack_trace": trace
         });
+        let gelf = serde_json::json!({
+            "timestamp": 1798189064.996, "short_message": "Payment failed", "_error_stack_trace": trace
+        });
+        assert!(
+            summarize(&gelf.to_string(), None).ends_with("last: 1798189064.996 Payment failed")
+        );
         let summary = summarize(
             &format!("{ecs}\n{{\"message\":\"fine\"}}\n{logstash}\n"),
             None,

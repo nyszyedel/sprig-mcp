@@ -19,7 +19,7 @@ struct Check {
 pub async fn run(actuator: &Actuator) -> Result<String, String> {
     let health = actuator.get("health").await;
     if let Err(error) = &health
-        && !error.to_string().contains("404")
+        && !error.to_string().contains("returned 404")
     {
         return Err(format!("{error:#}"));
     }

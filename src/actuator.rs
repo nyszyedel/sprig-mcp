@@ -69,7 +69,7 @@ impl Actuator {
             .send(request, &url, "discovery", self.timeout)
             .await
             .map_err(|error| {
-                if error.to_string().contains("404") {
+                if error.to_string().contains("returned 404") {
                     anyhow!("{url} returned 404. Is it the base URL of the Actuator endpoints?")
                 } else {
                     error

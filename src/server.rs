@@ -500,7 +500,7 @@ impl Sprig {
             .await
             .map_err(|error| {
                 let error = format!("{error:#}");
-                if tags.is_empty() || !error.contains("404") {
+                if tags.is_empty() || !error.contains("returned 404") {
                     error
                 } else {
                     format!("{name} has no measurements for the tags {tags:?}. Call it without tags to see the available tag values.")
@@ -650,11 +650,11 @@ impl Sprig {
             .fetch(request.app.clone(), "flyway", migrations::flyway)
             .await;
         match flyway {
-            Err(error) if error.contains("404") => self
+            Err(error) if error.contains("returned 404") => self
                 .fetch(request.app, "liquibase", migrations::liquibase)
                 .await
                 .map_err(|error| {
-                    if error.contains("404") {
+                    if error.contains("returned 404") {
                         "Neither /flyway nor /liquibase is available. The application uses neither, or the endpoints are not exposed (management.endpoints.web.exposure.include).".to_owned()
                     } else {
                         error
@@ -928,7 +928,7 @@ fn names(apps: &[App]) -> Vec<&str> {
 }
 
 fn inspector_hint(error: String) -> String {
-    if error.contains("404") {
+    if error.contains("returned 404") {
         format!(
             "{error} The endpoint comes from spring-security-inspector, add it to the application: https://github.com/nyszyedel/spring-security-inspector"
         )
@@ -938,7 +938,7 @@ fn inspector_hint(error: String) -> String {
 }
 
 fn repository_hint(error: String) -> String {
-    if error.contains("404") {
+    if error.contains("returned 404") {
         format!(
             "{error} The endpoint only exists when the application has an HttpExchangeRepository bean, e.g. new InMemoryHttpExchangeRepository()."
         )
@@ -948,7 +948,7 @@ fn repository_hint(error: String) -> String {
 }
 
 fn logfile_hint(error: String) -> String {
-    if error.contains("404") {
+    if error.contains("returned 404") {
         format!(
             "{error} The endpoint only exists when the application writes a log file, set logging.file.name or logging.file.path."
         )
@@ -958,7 +958,7 @@ fn logfile_hint(error: String) -> String {
 }
 
 fn startup_hint(error: String) -> String {
-    if error.contains("404") {
+    if error.contains("returned 404") {
         format!(
             "{error} The endpoint only exists when the application records its start: call setApplicationStartup(new BufferingApplicationStartup(2048)) on the SpringApplication before run()."
         )
@@ -968,7 +968,7 @@ fn startup_hint(error: String) -> String {
 }
 
 fn heap_dump_hint(error: String) -> String {
-    if error.contains("404") {
+    if error.contains("returned 404") {
         format!(
             "{error} Spring Boot also disables the endpoint by default, set management.endpoint.heapdump.access=unrestricted."
         )
@@ -978,7 +978,7 @@ fn heap_dump_hint(error: String) -> String {
 }
 
 fn sbom_hint(error: String) -> String {
-    if error.contains("404") {
+    if error.contains("returned 404") {
         format!(
             "{error} The endpoint only exists when the build adds an SBOM to the application: apply the CycloneDX plugin for Maven or Gradle, Spring Boot configures it."
         )

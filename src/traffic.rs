@@ -25,7 +25,7 @@ pub async fn report(
     query: Option<&str>,
 ) -> Result<String> {
     let all = match actuator.get_with("metrics", &[metric], &[]).await {
-        Err(error) if error.to_string().contains("404") => {
+        Err(error) if error.to_string().contains("returned 404") => {
             return Ok(format!("{metric} has no measurements yet."));
         }
         result => result?,
@@ -264,5 +264,15 @@ mod tests {
                 .unwrap(),
             "http.client.requests has no measurements yet."
         );
+    }
+
+    #[tokio::test]
+    async fn does_not_take_a_404_in_the_url_for_a_missing_metric() {
+        let actuator =
+            Actuator::new("http://127.0.0.1:1/404", crate::actuator::Auth::None).unwrap();
+        let error = report(&actuator, "http.server.requests", None)
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("cannot reach"), "{error}");
     }
 }

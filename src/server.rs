@@ -19,8 +19,9 @@ use serde_json::Value;
 
 use crate::{
     actuator::Actuator, beans, caches, conditions, config, configprops, dependencies, diagnosis,
-    health, heap, httpexchanges, info, logfile, loggers, mappings, metrics, migrations, osv,
-    osv::Osv, profile, quartz, request, scheduledtasks, security, startup, threaddump, traffic,
+    exceptions, health, heap, httpexchanges, info, logfile, loggers, mappings, metrics, migrations,
+    osv, osv::Osv, profile, quartz, request, scheduledtasks, security, startup, threaddump,
+    traffic,
 };
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -97,6 +98,14 @@ pub struct LogfileRequest {
     filter: Option<String>,
     /// Number of lines from the end of the log, 100 if absent, at most 500.
     lines: Option<usize>,
+    /// Name of the application to inspect. Only needed when several are configured, see the server instructions.
+    app: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ExceptionsRequest {
+    /// Part of the exception, message, logged line or stack frame, ignoring case, e.g. "OrderService" or "Timeout".
+    query: Option<String>,
     /// Name of the application to inspect. Only needed when several are configured, see the server instructions.
     app: Option<String>,
 }
@@ -689,6 +698,20 @@ impl Sprig {
     }
 
     #[tool(
+        description = "Exceptions in the application's log, counted by root cause and by the place in the code of the application that threw them. Better than logfile to find out which errors occur. Reads the last 2 MB of the log, plain text or JSON. Needs logging.file.name or logging.file.path in the application."
+    )]
+    async fn exceptions(
+        &self,
+        Parameters(request): Parameters<ExceptionsRequest>,
+    ) -> Result<String, String> {
+        self.actuator(request.app.as_deref())?
+            .tail("logfile", EXCEPTION_BYTES)
+            .await
+            .map(|log| exceptions::summarize(&log, request.query.as_deref()))
+            .map_err(|error| logfile_hint(format!("{error:#}")))
+    }
+
+    #[tool(
         description = "Slowest steps of the application start, e.g. which beans take long to create. Needs a BufferingApplicationStartup in the application."
     )]
     async fn startup(
@@ -893,6 +916,7 @@ impl ServerHandler for Sprig {
 }
 
 const LOG_BYTES: usize = 256 * 1024;
+const EXCEPTION_BYTES: usize = 2 * 1024 * 1024;
 
 /// Tools that change the running application.
 const WRITE_TOOLS: [&str; 2] = ["set_log_level", "evict_cache"];

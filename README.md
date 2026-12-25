@@ -29,6 +29,7 @@ A single binary, no JVM or Node.js needed.
 | `http_exchanges` | `/httpexchanges` | Which recent requests failed or were slow? |
 | `migrations` | `/flyway`, `/liquibase` | Which schema version is the database on and which migrations are pending? |
 | `logfile` | `/logfile` | What did the application log last, and which lines mention an error or class? |
+| `exceptions` | `/logfile` | Which exceptions occur, how often, and where in the code? |
 | `startup` | `/startup` | Why does the application start slowly, which beans take long to create? |
 | `dependencies` | `/sbom/application` | Which version of a library runs, and which dependency brings it in? |
 | `compare_dependencies` | `/sbom/application` | Which library versions differ between two applications? Only with several `--app` |
@@ -44,7 +45,7 @@ A single binary, no JVM or Node.js needed.
 | `set_log_level` | `POST /loggers/{name}` | Turn on DEBUG for a logger while investigating, only with `--allow-writes` |
 | `evict_cache` | `DELETE /caches/{name}` | Clear a cache to rule out stale entries, only with `--allow-writes` |
 
-`security` and `simulate_request` need [spring-security-inspector](https://github.com/nyszyedel/spring-security-inspector) in the application, `explain_request` shows more with it. `http_exchanges` needs an `HttpExchangeRepository` bean, e.g. `InMemoryHttpExchangeRepository`, otherwise Spring Boot does not record requests. `startup` needs a `BufferingApplicationStartup` on the `SpringApplication`. `dependencies` needs an SBOM, which Spring Boot packages when the build applies the CycloneDX plugin. `logfile` needs `logging.file.name` or `logging.file.path`, and passes log lines to the agent as they are, so check that the log contains no secrets.
+`security` and `simulate_request` need [spring-security-inspector](https://github.com/nyszyedel/spring-security-inspector) in the application, `explain_request` shows more with it. `http_exchanges` needs an `HttpExchangeRepository` bean, e.g. `InMemoryHttpExchangeRepository`, otherwise Spring Boot does not record requests. `startup` needs a `BufferingApplicationStartup` on the `SpringApplication`. `dependencies` needs an SBOM, which Spring Boot packages when the build applies the CycloneDX plugin. `logfile` and `exceptions` need `logging.file.name` or `logging.file.path`, and pass log lines to the agent as they are, so check that the log contains no secrets.
 
 ## Prompts
 

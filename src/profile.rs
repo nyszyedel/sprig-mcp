@@ -93,7 +93,7 @@ impl Profile {
             if frames.iter().any(|frame| takes_the_dump(frame)) {
                 continue;
             }
-            let own = frames.iter().find(|frame| is_own(frame));
+            let own = frames.iter().find(|frame| is_own(class(frame)));
             let spots = if thread["threadState"] == "RUNNABLE" && !waits(innermost) {
                 &mut self.running
             } else if own.is_some() {
@@ -169,8 +169,7 @@ fn method(frame: &Value) -> String {
 }
 
 /// Generated classes such as proxies are not own code either.
-fn is_own(frame: &Value) -> bool {
-    let class = class(frame);
+pub fn is_own(class: &str) -> bool {
     !class.contains("$$") && !LIBRARIES.iter().any(|library| class.starts_with(library))
 }
 

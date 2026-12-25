@@ -1,0 +1,377 @@
+use std::{
+    collections::{HashMap, VecDeque},
+    iter,
+};
+
+use serde_json::Value;
+
+use crate::profile;
+
+const LIMIT: usize = 15;
+const MESSAGE_LENGTH: usize = 300;
+/// How far a message may stretch over several lines between the exception and its first frame.
+const MESSAGE_LINES: usize = 30;
+
+/// An exception or one of its causes.
+#[derive(Default)]
+struct Cause {
+    class: String,
+    message: String,
+    frames: Vec<String>,
+}
+
+/// One logged stack trace, from the exception to its root cause.
+struct Trace {
+    event: String,
+    causes: Vec<Cause>,
+}
+
+struct Group {
+    count: usize,
+    last: Trace,
+}
+
+/// The stack traces in a log, those with the same root cause and place in the code counted as one.
+pub fn summarize(log: &str, query: Option<&str>) -> String {
+    let needle = query.unwrap_or_default().to_lowercase();
+    let mut groups: Vec<Group> = Vec::new();
+    let mut positions: HashMap<(String, String), usize> = HashMap::new();
+    for trace in traces(log).filter(|trace| trace.contains(&needle)) {
+        let key = (trace.root().class.clone(), trace.place().to_owned());
+        match positions.get(&key) {
+            Some(&position) => {
+                groups[position].count += 1;
+                groups[position].last = trace;
+            }
+            None => {
+                positions.insert(key, groups.len());
+                groups.push(Group {
+                    count: 1,
+                    last: trace,
+                });
+            }
+        }
+    }
+    if groups.is_empty() {
+        return match query {
+            Some(query) => format!("No stack trace at the end of the log contains '{query}'."),
+            None => "No stack traces at the end of the log.".to_owned(),
+        };
+    }
+    groups.sort_by_key(|group| std::cmp::Reverse(group.count));
+    let more = groups.len().saturating_sub(LIMIT);
+    let mut lines = vec!["Exceptions at the end of the log, the most frequent first:".to_owned()];
+    lines.extend(groups.iter().take(LIMIT).map(Group::describe));
+    if more > 0 {
+        lines.push(format!("... and {more} more. Use a query."));
+    }
+    lines.join("\n")
+}
+
+impl Group {
+    fn describe(&self) -> String {
+        let trace = &self.last;
+        let root = trace.root();
+        let mut lines = vec![format!("{}x {}", self.count, root.describe())];
+        lines.push(format!("  at {}", trace.place()));
+        let outer: Vec<&str> = trace.causes[..trace.causes.len() - 1]
+            .iter()
+            .map(|cause| cause.class.as_str())
+            .collect();
+        if !outer.is_empty() {
+            lines.push(format!("  wrapped in {}", outer.join(" > ")));
+        }
+        if !trace.event.is_empty() {
+            lines.push(format!("  last: {}", shorten(&trace.event)));
+        }
+        lines.join("\n")
+    }
+}
+
+impl Trace {
+    fn root(&self) -> &Cause {
+        self.causes.last().expect("a trace has at least one cause")
+    }
+
+    /// The innermost frame in the code of the application, otherwise the innermost frame at all.
+    fn place(&self) -> &str {
+        self.causes
+            .iter()
+            .rev()
+            .flat_map(|cause| &cause.frames)
+            .find(|frame| is_own(frame))
+            .or(self.root().frames.first())
+            .map_or("?", String::as_str)
+    }
+
+    fn contains(&self, needle: &str) -> bool {
+        iter::once(&self.event)
+            .chain(self.causes.iter().flat_map(|cause| {
+                [&cause.class, &cause.message]
+                    .into_iter()
+                    .chain(&cause.frames)
+            }))
+            .any(|text| text.to_lowercase().contains(needle))
+    }
+}
+
+impl Cause {
+    fn describe(&self) -> String {
+        if self.message.is_empty() {
+            self.class.clone()
+        } else {
+            format!("{}: {}", self.class, shorten(&self.message))
+        }
+    }
+
+    /// Reads "com.example.OrderException: message".
+    fn parse(line: &str) -> Option<Self> {
+        let line = match line.strip_prefix("Exception in thread \"") {
+            Some(rest) => rest.split_once("\" ")?.1,
+            None => line,
+        };
+        let (class, message) = line.split_once(": ").unwrap_or((line, ""));
+        let class = class.trim_end_matches(':').trim_end();
+        let qualified = class.contains('.')
+            && class.split('.').all(|part| {
+                part.starts_with(|first: char| first.is_alphabetic() || first == '_')
+                    && part
+                        .chars()
+                        .all(|char| char.is_alphanumeric() || char == '_' || char == '$')
+            });
+        qualified.then(|| Self {
+            class: class.to_owned(),
+            message: message.trim().to_owned(),
+            frames: Vec::new(),
+        })
+    }
+}
+
+fn traces(log: &str) -> impl Iterator<Item = Trace> {
+    let lines: Vec<String> = log.lines().flat_map(expand).collect();
+    let mut position = 0;
+    iter::from_fn(move || {
+        while position < lines.len() {
+            if frame(&lines[position]).is_none() {
+                position += 1;
+                continue;
+            }
+            let first_frame = position;
+            while position < lines.len() && belongs_to_trace(&lines, position) {
+                position += 1;
+            }
+            if let Some(trace) = read(&lines, first_frame, position) {
+                return Some(trace);
+            }
+        }
+        None
+    })
+}
+
+/// Structured logs have the whole stack trace in one field.
+fn expand(line: &str) -> VecDeque<String> {
+    let json = line
+        .starts_with('{')
+        .then(|| serde_json::from_str::<Value>(line).ok())
+        .flatten();
+    let Some(json) = json else {
+        return VecDeque::from([line.to_owned()]);
+    };
+    let text = |pointers: &[&str]| {
+        pointers
+            .iter()
+            .find_map(|pointer| json.pointer(pointer).and_then(Value::as_str))
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let trace = text(&[
+        "/error/stack_trace",
+        "/error.stack_trace",
+        "/stack_trace",
+        "/_error_stack_trace",
+    ]);
+    let event = format!(
+        "{} {}",
+        text(&["/@timestamp", "/timestamp"]),
+        text(&["/message", "/short_message"]).replace('\n', " ")
+    );
+    let mut lines: VecDeque<String> = trace.lines().map(str::to_owned).collect();
+    lines.push_front(event.trim().to_owned());
+    lines
+}
+
+/// Whether the line continues the stack trace before it. The message of a cause may have several lines.
+fn belongs_to_trace(lines: &[String], position: usize) -> bool {
+    let line = &lines[position];
+    if continues(line) {
+        return true;
+    }
+    lines[..position]
+        .iter()
+        .rev()
+        .take(MESSAGE_LINES)
+        .take_while(|line| frame(line).is_none())
+        .any(|line| line.trim_start().starts_with("Caused by: "))
+        && lines[position..]
+            .iter()
+            .take(MESSAGE_LINES)
+            .any(|line| frame(line).is_some())
+}
+
+fn continues(line: &str) -> bool {
+    let text = line.trim_start();
+    frame(line).is_some()
+        || text.starts_with("Caused by: ")
+        || text.starts_with("Suppressed: ")
+        || text.starts_with("... ")
+}
+
+fn read(lines: &[String], first_frame: usize, end: usize) -> Option<Trace> {
+    let earliest = first_frame.saturating_sub(MESSAGE_LINES);
+    let (header, exception) = (earliest..first_frame)
+        .rev()
+        .take_while(|&position| !continues(&lines[position]))
+        .find_map(|position| Some((position, Cause::parse(&lines[position])?)))?;
+    let event = lines[..header]
+        .iter()
+        .rev()
+        .take(2)
+        .find(|line| !line.trim().is_empty())
+        .filter(|line| !continues(line))
+        .cloned()
+        .unwrap_or_default();
+    let mut causes = vec![exception];
+    let mut suppressed = false;
+    for line in &lines[first_frame..end] {
+        if let Some(cause) = line.strip_prefix("Caused by: ") {
+            suppressed = false;
+            causes.extend(Cause::parse(cause));
+        } else if line.trim_start().starts_with("Suppressed: ") {
+            suppressed = true;
+        } else if let (false, Some(frame), Some(cause)) =
+            (suppressed, frame(line), causes.last_mut())
+        {
+            cause.frames.push(frame.to_owned());
+        }
+    }
+    Some(Trace { event, causes })
+}
+
+/// Reads "at app//com.example.Orders.find(Orders.java:12) ~[orders.jar:1.0]" without class loader and jar.
+fn frame(line: &str) -> Option<&str> {
+    let frame = line
+        .strip_prefix(char::is_whitespace)?
+        .trim_start()
+        .strip_prefix("at ")?;
+    let (method, _) = frame.split_once('(')?;
+    let end = frame.find(')')? + 1;
+    let start = method.rfind('/').map_or(0, |slash| slash + 1);
+    Some(&frame[start..end])
+}
+
+fn is_own(frame: &str) -> bool {
+    let method = frame.split('(').next().unwrap_or_default();
+    method
+        .rsplit_once('.')
+        .is_some_and(|(class, _)| profile::is_own(class))
+}
+
+fn shorten(text: &str) -> String {
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.chars().count() <= MESSAGE_LENGTH {
+        return text;
+    }
+    text.chars().take(MESSAGE_LENGTH).collect::<String>() + "..."
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LOG: &str = "\tat com.example.Cut.off(Cut.java:1)
+2026-12-25T09:00:00 ERROR [main] Servlet.service() threw exception
+
+jakarta.servlet.ServletException: Request processing failed
+\tat org.springframework.web.servlet.FrameworkServlet.doGet(FrameworkServlet.java:900) ~[spring-webmvc.jar:7]
+\tat com.example.Filter.doFilter(Filter.java:20)
+\tSuppressed: java.io.IOException: closed
+\t\tat com.example.Pool.close(Pool.java:5)
+Caused by: java.lang.IllegalStateException: no stock
+for order 7
+\tat java.base/java.util.Optional.orElseThrow(Optional.java:403)
+\tat app//com.example.Orders$$SpringCGLIB$$0.find(<generated>)
+\tat app//com.example.Orders.find(Orders.java:12) ~[classes/:na]
+\t... 40 common frames omitted
+2026-12-25T09:00:01 INFO [main] fine
+2026-12-25T09:00:02 ERROR [jobs] Unexpected error occurred in scheduled task
+java.net.ConnectException
+\tat java.base/sun.nio.ch.Net.connect(Net.java:1)
+2026-12-25T09:00:03 ERROR [jobs] Unexpected error occurred in scheduled task
+java.net.ConnectException
+\tat java.base/sun.nio.ch.Net.connect(Net.java:1)
+";
+
+    #[test]
+    fn counts_exceptions_by_root_cause_and_place() {
+        assert_eq!(
+            summarize(LOG, None),
+            "Exceptions at the end of the log, the most frequent first:
+2x java.net.ConnectException
+  at sun.nio.ch.Net.connect(Net.java:1)
+  last: 2026-12-25T09:00:03 ERROR [jobs] Unexpected error occurred in scheduled task
+1x java.lang.IllegalStateException: no stock
+  at com.example.Orders.find(Orders.java:12)
+  wrapped in jakarta.servlet.ServletException
+  last: 2026-12-25T09:00:00 ERROR [main] Servlet.service() threw exception"
+        );
+    }
+
+    #[test]
+    fn filters_by_any_part_of_the_trace() {
+        let orders = summarize(LOG, Some("orders.java"));
+        assert!(orders.contains("no stock") && !orders.contains("ConnectException"));
+        assert_eq!(
+            summarize(LOG, Some("Timeout")),
+            "No stack trace at the end of the log contains 'Timeout'."
+        );
+        assert_eq!(
+            summarize("INFO all good\n", None),
+            "No stack traces at the end of the log."
+        );
+    }
+
+    #[test]
+    fn finds_the_exception_above_a_message_of_several_lines() {
+        let log = "09:00 ERROR failed\norg.example.BadSqlException: \n### Error: syntax\n### SQL: select 1\n\tat com.example.Repository.find(Repository.java:8)\n";
+        let summary = summarize(log, None);
+        assert!(
+            summary.contains("1x org.example.BadSqlException\n"),
+            "{summary}"
+        );
+        assert!(summary.contains("last: 09:00 ERROR failed"), "{summary}");
+    }
+
+    #[test]
+    fn reads_structured_logs() {
+        let trace =
+            "java.lang.IllegalStateException: no rate\n\tat com.example.Rates.find(Rates.java:3)\n";
+        let ecs = serde_json::json!({
+            "@timestamp": "2026-12-25T09:00:00Z", "message": "Payment failed", "error": { "stack_trace": trace }
+        });
+        let logstash = serde_json::json!({
+            "@timestamp": "2026-12-25T09:01:00Z", "message": "Payment failed", "stack_trace": trace
+        });
+        let summary = summarize(
+            &format!("{ecs}\n{{\"message\":\"fine\"}}\n{logstash}\n"),
+            None,
+        );
+        assert!(
+            summary.contains("2x java.lang.IllegalStateException: no rate"),
+            "{summary}"
+        );
+        assert!(
+            summary.ends_with("last: 2026-12-25T09:01:00Z Payment failed"),
+            "{summary}"
+        );
+    }
+}

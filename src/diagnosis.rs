@@ -69,7 +69,7 @@ pub async fn run(actuator: &Actuator) -> Result<String, String> {
         Check {
             name: "logged errors",
             result: log.map(|errors| {
-                positive(errors, "errors logged since the start, see logfile with filter ERROR")
+                positive(errors, "errors logged since the start, see exceptions")
             }),
         },
     ]))

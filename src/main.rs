@@ -8,6 +8,7 @@ mod configprops;
 mod dependencies;
 mod diagnosis;
 mod duration;
+mod exceptions;
 mod health;
 mod heap;
 mod hprof;

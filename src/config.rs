@@ -191,7 +191,7 @@ fn sets(variable: &str, property: &str) -> bool {
     variable == variable_name(property, "") || variable == variable_name(property, "_")
 }
 
-/// The list that a property belongs to, e.g. shop.countries for shop.countries[0]. Spring Boot takes all elements of a list from the first source that sets one.
+/// The list that a property belongs to, e.g. shop.countries for `shop.countries[0]`. Spring Boot takes all elements of a list from the first source that sets one.
 fn list_of(name: &str) -> Option<&str> {
     name.match_indices('[').find_map(|(start, _)| {
         let (index, _) = name[start + 1..].split_once(']')?;

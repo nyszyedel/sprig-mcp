@@ -7,6 +7,18 @@ use crate::duration::millis;
 
 const LIMIT: usize = 30;
 const PROBLEMS: usize = 10;
+/// Parts of parameter names whose values do not go to the agent, compared without separators.
+const SECRETS: [&str; 9] = [
+    "apikey",
+    "auth",
+    "code",
+    "credential",
+    "jwt",
+    "password",
+    "secret",
+    "signature",
+    "token",
+];
 
 pub fn summarize(exchanges: &Value, filter: Option<&str>, failed_only: bool) -> String {
     let needle = filter.unwrap_or_default().to_lowercase();
@@ -46,11 +58,27 @@ fn target(exchange: &Value) -> String {
     let uri = exchange["request"]["uri"].as_str().unwrap_or("?");
     match Url::parse(uri) {
         Ok(url) => match url.query() {
-            Some(query) => format!("{}?{query}", url.path()),
+            Some(query) => format!("{}?{}", url.path(), masked(query)),
             None => url.path().to_owned(),
         },
         Err(_) => uri.to_owned(),
     }
+}
+
+fn masked(query: &str) -> String {
+    query
+        .split('&')
+        .map(|parameter| match parameter.split_once('=') {
+            Some((name, _)) if is_secret(name) => format!("{name}=***"),
+            _ => parameter.to_owned(),
+        })
+        .collect::<Vec<_>>()
+        .join("&")
+}
+
+fn is_secret(name: &str) -> bool {
+    let name = name.to_lowercase().replace(['-', '_', '.'], "");
+    SECRETS.iter().any(|secret| name.contains(secret))
 }
 
 fn line(exchange: &Value) -> String {
@@ -164,6 +192,14 @@ mod tests {
                 "GET /orders failed with 503, 2 times",
                 "GET /a failed with 500"
             ]
+        );
+    }
+
+    #[test]
+    fn hides_secrets_in_the_query() {
+        assert_eq!(
+            masked("page=2&access_token=abc&X-Amz-Signature=def&api-key=ghi&flag&sort=name"),
+            "page=2&access_token=***&X-Amz-Signature=***&api-key=***&flag&sort=name"
         );
     }
 }

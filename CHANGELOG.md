@@ -21,6 +21,7 @@
 - `compare_security` tool for who may call which endpoint in two applications, needs spring-security-inspector 1.0
 - `--ca-cert` for applications with a certificate from a private CA
 - `--check` prints which tools work with an application and what the others need
+- `http_exchanges` hides the values of query parameters such as `token` or `api_key`
 - Tools tell the client whether they only read, so it can run them without asking
 
 ## 0.5.0

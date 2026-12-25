@@ -101,12 +101,23 @@ pub fn change(first: &Value, second: &Value, elapsed: Duration) -> String {
     lines.join("\n")
 }
 
-fn value(metric: &Value, statistic: &str) -> Option<f64> {
+pub fn value(metric: &Value, statistic: &str) -> Option<f64> {
     metric["measurements"]
         .as_array()?
         .iter()
         .find(|measurement| measurement["statistic"] == statistic)?["value"]
         .as_f64()
+}
+
+pub fn tag_values(metric: &Value, name: &str) -> Vec<String> {
+    metric["availableTags"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|tag| tag["tag"] == name)
+        .flat_map(|tag| tag["values"].as_array().into_iter().flatten())
+        .filter_map(|value| value.as_str().map(str::to_owned))
+        .collect()
 }
 
 fn number(value: &Value) -> String {

@@ -29,6 +29,7 @@ mod server;
 mod settings;
 mod startup;
 mod threaddump;
+mod traffic;
 
 use std::{
     collections::HashSet,

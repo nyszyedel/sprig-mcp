@@ -22,6 +22,7 @@ A single binary, no JVM or Node.js needed.
 | `compare_config` | `/env` | Which properties differ between two applications, e.g. staging and production? Only with several `--app` |
 | `conditions` | `/conditions` | Why is an auto-configuration or bean method active or not? |
 | `metrics` | `/metrics` | Which metrics exist, what are their current values and how fast do they change? |
+| `slow_endpoints` | `/metrics` | Which endpoints are slow, take most of the time or fail? With `outgoing`, which other service is slow? |
 | `loggers` | `/loggers` | Which log level does a logger have and is it configured or inherited? |
 | `scheduled_tasks` | `/scheduledtasks` | When does a scheduled job run and did its last run fail? |
 | `quartz_jobs` | `/quartz` | Which Quartz jobs exist, when do they run and is a trigger paused? |

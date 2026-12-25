@@ -20,7 +20,7 @@ use serde_json::Value;
 use crate::{
     actuator::Actuator, beans, caches, conditions, config, configprops, dependencies, diagnosis,
     health, heap, httpexchanges, info, logfile, loggers, mappings, metrics, migrations, osv,
-    osv::Osv, quartz, request, scheduledtasks, security, startup, threaddump,
+    osv::Osv, quartz, request, scheduledtasks, security, startup, threaddump, traffic,
 };
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -190,6 +190,16 @@ pub struct CompareConfigRequest {
     /// Part of the property name, e.g. "datasource". Without it, all properties are compared.
     query: Option<String>,
     /// Name of the first application, the default one if absent.
+    app: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SlowEndpointsRequest {
+    /// Part of the path, e.g. "orders". Without it, all endpoints except the Actuator are shown.
+    query: Option<String>,
+    /// true for the requests the application sends to other services instead of those it receives.
+    outgoing: Option<bool>,
+    /// Name of the application, the default one if absent.
     app: Option<String>,
 }
 
@@ -498,6 +508,24 @@ impl Sprig {
             .await
             .map_err(|error| format!("{error:#}"))?;
         Ok(metrics::change(&first, &second, start.elapsed()))
+    }
+
+    #[tool(
+        description = "Which endpoints are slow or fail: number of requests since the start, mean and maximum duration, share of the total time and server errors by endpoint. With outgoing, the same for requests to other services, to see whether one of them slows the application down."
+    )]
+    async fn slow_endpoints(
+        &self,
+        Parameters(request): Parameters<SlowEndpointsRequest>,
+    ) -> Result<String, String> {
+        let metric = if request.outgoing.unwrap_or_default() {
+            "http.client.requests"
+        } else {
+            "http.server.requests"
+        };
+        let actuator = self.actuator(request.app.as_deref())?;
+        traffic::report(actuator, metric, request.query.as_deref())
+            .await
+            .map_err(|error| format!("{error:#}"))
     }
 
     #[tool(

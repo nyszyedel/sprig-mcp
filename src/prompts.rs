@@ -32,7 +32,7 @@ impl Sprig {
         user(format!(
             "Find out what is wrong with the running Spring Boot application.{}\n\n\
              1. Call `diagnose` for an overview.\n\
-             2. Follow up on every problem it reports with the matching tool, e.g. `logfile` for stack traces, `http_exchanges` for failing requests or `thread_dump` for blocked threads.\n\
+             2. Follow up on every problem it reports with the matching tool, e.g. `logfile` for stack traces, `http_exchanges` for failing requests, `slow_endpoints` if it is slow or `thread_dump` for blocked threads.\n\
              3. Read the code that causes the problem.\n\n\
              Report the cause with the evidence you found and suggest a fix. Say so if the tools do not show a cause.",
             noticed(request.problem)

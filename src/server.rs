@@ -203,6 +203,14 @@ pub struct CompareDependenciesRequest {
     app: Option<String>,
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct CompareSecurityRequest {
+    /// Name of the application to compare with, see the server instructions.
+    other: String,
+    /// Name of the first application, the default one if absent.
+    app: Option<String>,
+}
+
 /// Longest time to watch a metric, clients give up on tools that take much longer.
 const MAX_WATCH: u64 = 20;
 
@@ -261,6 +269,7 @@ impl Sprig {
         if apps.len() < 2 {
             tool_router.remove_route("compare_config");
             tool_router.remove_route("compare_dependencies");
+            tool_router.remove_route("compare_security");
         }
         Self {
             apps,
@@ -388,6 +397,22 @@ impl Sprig {
         self.fetch(request.app, "securityfilterchains", security::summarize)
             .await
             .map_err(inspector_hint)
+    }
+
+    #[tool(
+        description = "Compares who may call which endpoint in two configured applications, e.g. staging and production: endpoints only one of them leaves open, different rules and endpoints only one of them has. Needs spring-security-inspector 1.0 in both applications."
+    )]
+    async fn compare_security(
+        &self,
+        Parameters(request): Parameters<CompareSecurityRequest>,
+    ) -> Result<String, String> {
+        let (left, right) = self.pair(request.app.as_deref(), &request.other)?;
+        let (left_report, right_report) = tokio::try_join!(
+            left.actuator.get("securityfilterchains"),
+            right.actuator.get("securityfilterchains")
+        )
+        .map_err(|error| inspector_hint(format!("{error:#}")))?;
+        security::compare((&left.name, &left_report), (&right.name, &right_report))
     }
 
     #[tool(

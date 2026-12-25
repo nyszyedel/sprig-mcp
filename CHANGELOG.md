@@ -17,6 +17,7 @@
 - `security` lists the endpoints an anonymous user can call and `simulate_request` names the rule that decides, both need spring-security-inspector 1.0
 - `metrics` can watch a metric for some seconds and reports the change, e.g. requests per second
 - `compare_dependencies` tool for the library versions of two applications
+- `compare_security` tool for who may call which endpoint in two applications, needs spring-security-inspector 1.0
 - `--ca-cert` for applications with a certificate from a private CA
 - `--check` prints which tools work with an application and what the others need
 - Tools tell the client whether they only read, so it can run them without asking

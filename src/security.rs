@@ -1,5 +1,8 @@
+use std::collections::{BTreeMap, BTreeSet};
+
 use serde_json::Value;
 
+const DIFFERENCES: usize = 50;
 const OPEN_ENDPOINTS: usize = 40;
 /// Actuator endpoints that reveal secrets or change the application.
 const SENSITIVE: [&str; 9] = [
@@ -87,6 +90,109 @@ fn open_endpoints(report: &Value) -> impl Iterator<Item = &Value> {
     items(&report["endpoints"])
         .iter()
         .filter(|endpoint| endpoint["open"] == true)
+}
+
+/// What an endpoint requires.
+#[derive(Default, PartialEq)]
+struct Access {
+    rules: BTreeSet<String>,
+    open: bool,
+}
+
+pub fn compare(left: (&str, &Value), right: (&str, &Value)) -> Result<String, String> {
+    let (left_access, right_access) = (access(left)?, access(right)?);
+    let endpoints: BTreeSet<_> = left_access.keys().chain(right_access.keys()).collect();
+    let mut only_open_left = Vec::new();
+    let mut only_open_right = Vec::new();
+    let mut different = Vec::new();
+    let mut only_left = Vec::new();
+    let mut only_right = Vec::new();
+    for endpoint in &endpoints {
+        let (pattern, method) = endpoint;
+        let name = format!("  {method} {pattern}");
+        match (left_access.get(*endpoint), right_access.get(*endpoint)) {
+            (Some(one), Some(other)) if one != other => {
+                let (one_rule, other_rule) = (one.describe(), other.describe());
+                match (one.open, other.open) {
+                    (true, false) => only_open_left
+                        .push(format!("{name}: {one_rule}, in {} {other_rule}", right.0)),
+                    (false, true) => only_open_right
+                        .push(format!("{name}: {other_rule}, in {} {one_rule}", left.0)),
+                    _ => different.push(format!("{name}: {one_rule} | {other_rule}")),
+                }
+            }
+            (Some(access), None) => only_left.push(format!("{name}: {}", access.describe())),
+            (None, Some(access)) => only_right.push(format!("{name}: {}", access.describe())),
+            _ => {}
+        }
+    }
+    let sections: Vec<String> = [
+        (
+            format!("Open in {} but not in {}:", left.0, right.0),
+            only_open_left,
+        ),
+        (
+            format!("Open in {} but not in {}:", right.0, left.0),
+            only_open_right,
+        ),
+        (
+            format!("Different rules, {} | {}:", left.0, right.0),
+            different,
+        ),
+        (format!("Only in {}:", left.0), only_left),
+        (format!("Only in {}:", right.0), only_right),
+    ]
+    .into_iter()
+    .filter(|(_, lines)| !lines.is_empty())
+    .map(|(title, mut lines)| {
+        let more = lines.len().saturating_sub(DIFFERENCES);
+        lines.truncate(DIFFERENCES);
+        if more > 0 {
+            lines.push(format!("  ... and {more} more"));
+        }
+        format!("{title}\n{}", lines.join("\n"))
+    })
+    .collect();
+    if sections.is_empty() {
+        return Ok(format!(
+            "{} and {} have the same rules for all {} endpoints.",
+            left.0,
+            right.0,
+            endpoints.len()
+        ));
+    }
+    Ok(sections.join("\n\n"))
+}
+
+impl Access {
+    fn describe(&self) -> String {
+        let rules = Vec::from_iter(self.rules.iter().map(String::as_str)).join(" or ");
+        if self.open {
+            format!("{rules} (open)")
+        } else {
+            rules
+        }
+    }
+}
+
+/// Access by pattern and method. Handlers that share both, e.g. for different media types, are taken together.
+fn access((name, report): (&str, &Value)) -> Result<BTreeMap<(String, String), Access>, String> {
+    let endpoints = report["endpoints"].as_array().ok_or_else(|| {
+        format!("{name} does not list its endpoints, it needs spring-security-inspector 1.0.")
+    })?;
+    let mut access: BTreeMap<_, Access> = BTreeMap::new();
+    for endpoint in endpoints {
+        let key = (
+            text(&endpoint["pattern"]).to_owned(),
+            text(&endpoint["method"]).to_owned(),
+        );
+        let mut rule = vec![text(&endpoint["access"])];
+        rule.extend(strings(&endpoint["annotations"]));
+        let entry = access.entry(key).or_default();
+        entry.rules.insert(rule.join(" and "));
+        entry.open |= endpoint["open"] == true;
+    }
+    Ok(access)
 }
 
 pub fn simulation(result: &Value) -> String {
@@ -384,6 +490,47 @@ mod tests {
         assert_eq!(
             problems(&report),
             ["anonymous users can call the Actuator endpoints env"]
+        );
+    }
+
+    #[test]
+    fn compares_the_access_rules_of_two_applications() {
+        let endpoint = |method: &str, pattern: &str, access: &str, open: bool| json!({ "method": method, "pattern": pattern, "access": access, "annotations": [], "open": open });
+        let staging = json!({ "endpoints": [
+            endpoint("GET", "/orders", "permitAll", true),
+            endpoint("DELETE", "/orders", "hasRole('ADMIN')", false),
+            endpoint("GET", "/debug", "permitAll", true),
+            endpoint("GET", "/home", "permitAll", true)
+        ] });
+        let mut production = json!({ "endpoints": [
+            endpoint("GET", "/orders", "authenticated", false),
+            endpoint("DELETE", "/orders", "authenticated", false),
+            endpoint("GET", "/home", "permitAll", true)
+        ] });
+        production["endpoints"][0]["annotations"] = json!(["@Secured(\"ROLE_A\")"]);
+        assert_eq!(
+            compare(("staging", &staging), ("production", &production)).unwrap(),
+            "Open in staging but not in production:\n  \
+             GET /orders: permitAll (open), in production authenticated and @Secured(\"ROLE_A\")\n\n\
+             Different rules, staging | production:\n  \
+             DELETE /orders: hasRole('ADMIN') | authenticated\n\n\
+             Only in staging:\n  \
+             GET /debug: permitAll (open)"
+        );
+        assert!(
+            compare(("production", &production), ("staging", &staging))
+                .unwrap()
+                .starts_with(
+                    "Open in staging but not in production:\n  GET /orders: permitAll (open), in production authenticated"
+                )
+        );
+        assert_eq!(
+            compare(("a", &staging), ("b", &staging)).unwrap(),
+            "a and b have the same rules for all 4 endpoints."
+        );
+        assert_eq!(
+            compare(("a", &staging), ("old", &json!({ "chains": [] }))).unwrap_err(),
+            "old does not list its endpoints, it needs spring-security-inspector 1.0."
         );
     }
 

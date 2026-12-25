@@ -40,12 +40,9 @@ pub async fn explain(actuator: &Actuator, request: &Request<'_>) -> Result<Strin
         Err(_) => "Security: unknown, add spring-security-inspector to the application to see it: https://github.com/nyszyedel/spring-security-inspector".to_owned(),
     });
     if let Ok(result) = &simulation
-        && needs_csrf_token(request.method, &result["chain"])
+        && let Some(line) = csrf(request.method, result)
     {
-        lines.push(format!(
-            "CSRF: the chain checks CSRF tokens, a {} request without one is rejected with 403 even if access is granted, unless the chain ignores this path",
-            request.method
-        ));
+        lines.push(line);
     }
     if let Some(pattern) = handlers.pattern() {
         lines.push(history(actuator, request.method, pattern).await);
@@ -109,6 +106,21 @@ impl<'a> Handlers<'a> {
     fn pattern(&self) -> Option<&'a str> {
         self.matching.as_ref().map(|route| route.pattern)
     }
+}
+
+/// Versions of spring-security-inspector before 1.0 do not tell whether the chain ignores the path.
+fn csrf(method: &str, simulation: &Value) -> Option<String> {
+    let known = simulation["csrfTokenRequired"].as_bool();
+    if !known.unwrap_or_else(|| needs_csrf_token(method, &simulation["chain"])) {
+        return None;
+    }
+    let mut line = format!(
+        "CSRF: the chain checks CSRF tokens, a {method} request without one is rejected with 403 even if access is granted"
+    );
+    if known.is_none() {
+        line.push_str(", unless the chain ignores this path");
+    }
+    Some(line)
 }
 
 fn needs_csrf_token(method: &str, chain: &Value) -> bool {
@@ -395,6 +407,27 @@ mod tests {
         assert_eq!(
             history(&actuator, "GET", "/orders").await,
             "So far: no such request reached the handler"
+        );
+    }
+
+    #[test]
+    fn trusts_the_inspector_about_csrf_tokens() {
+        let simulation = |required: Value| {
+            json!({
+                "chain": { "filters": ["org.springframework.security.web.csrf.CsrfFilter"] },
+                "csrfTokenRequired": required
+            })
+        };
+        assert_eq!(csrf("POST", &simulation(json!(false))), None);
+        assert!(
+            csrf("POST", &simulation(json!(true)))
+                .unwrap()
+                .ends_with("even if access is granted")
+        );
+        assert!(
+            csrf("POST", &simulation(Value::Null))
+                .unwrap()
+                .ends_with("unless the chain ignores this path")
         );
     }
 }

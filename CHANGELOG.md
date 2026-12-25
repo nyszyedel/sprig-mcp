@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `simulate_request` and `explain_request` take the origin of a web page and tell whether CORS blocks its request and why, needs spring-security-inspector 1.0
+- `explain_request` knows whether the chain ignores a path for CSRF, needs spring-security-inspector 1.0
 
 ## 0.6.0
 

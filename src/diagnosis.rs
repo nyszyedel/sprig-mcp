@@ -3,7 +3,8 @@ use std::time::Duration;
 use serde_json::Value;
 
 use crate::{
-    actuator::Actuator, health, httpexchanges, migrations, scheduledtasks, security, threaddump,
+    actuator::Actuator, health, httpexchanges, metrics, migrations, scheduledtasks, security,
+    threaddump,
 };
 
 const HEAP_LIMIT: f64 = 0.9;
@@ -22,9 +23,10 @@ pub async fn run(actuator: &Actuator) -> Result<String, String> {
     {
         return Err(format!("{error:#}"));
     }
-    let (threads, exchanges, tasks, flyway, chains, memory, connections, log) = tokio::join!(
+    let (threads, exchanges, failures, tasks, flyway, chains, memory, connections, log) = tokio::join!(
         threads(actuator),
         actuator.get("httpexchanges"),
+        server_errors(actuator),
         actuator.get("scheduledtasks"),
         actuator.get("flyway"),
         actuator.get("securityfilterchains"),
@@ -45,6 +47,12 @@ pub async fn run(actuator: &Actuator) -> Result<String, String> {
             result: threads,
         },
         check("recent requests", exchanges, httpexchanges::problems),
+        Check {
+            name: "all requests",
+            result: failures.map(|failures| {
+                positive(failures, "requests failed with a server error since the start, see slow_endpoints")
+            }),
+        },
         check("scheduled tasks", tasks, scheduledtasks::problems),
         check("Flyway migrations", flyway, migrations::problems),
         check("Spring Security", chains, security::problems),
@@ -124,6 +132,19 @@ async fn heap(actuator: &Actuator) -> Result<(f64, f64), String> {
     )
 }
 
+async fn server_errors(actuator: &Actuator) -> Result<f64, String> {
+    let requests = actuator
+        .get_with("metrics", &["http.server.requests"], &[])
+        .await
+        .map_err(|error| format!("{error:#}"))?;
+    let failed = "SERVER_ERROR".to_owned();
+    if !metrics::tag_values(&requests, "outcome").contains(&failed) {
+        return Ok(0.0);
+    }
+    let tag = format!("outcome:{failed}");
+    gauge(actuator, "http.server.requests", &[("tag", &tag)]).await
+}
+
 async fn gauge(actuator: &Actuator, name: &str, tags: &[(&str, &str)]) -> Result<f64, String> {
     let metric = actuator
         .get_with("metrics", &[name], tags)
@@ -193,7 +214,7 @@ mod tests {
              - heap: 95 % of the maximum heap is used, see metrics jvm.memory.used and jvm.gc.pause\n\
              - database connections: 4 threads wait for a database connection, see metrics hikaricp.connections.active and thread_dump\n\
              Checked: health, heap, database connections.\n\
-             Not checked, the application does not have or expose it: threads, recent requests, scheduled tasks, Flyway migrations, Spring Security, logged errors."
+             Not checked, the application does not have or expose it: threads, recent requests, all requests, scheduled tasks, Flyway migrations, Spring Security, logged errors."
         );
     }
 
@@ -208,6 +229,26 @@ mod tests {
                 .unwrap()
                 .starts_with("No problems found.\nChecked: health, threads.\n")
         );
+    }
+
+    #[tokio::test]
+    async fn counts_server_errors_without_recorded_requests() {
+        let requests = |outcomes: Value| json!({ "measurements": [{ "statistic": "COUNT", "value": 7.0 }], "availableTags": [{ "tag": "outcome", "values": outcomes }] });
+        for (outcomes, expected) in [
+            (
+                json!(["SUCCESS", "SERVER_ERROR"]),
+                "1 problem found:\n- all requests: 7 requests failed with a server error",
+            ),
+            (
+                json!(["SUCCESS"]),
+                "No problems found.\nChecked: health, all requests.\n",
+            ),
+        ] {
+            let server = MockServer::start().await;
+            answer(&server, "health", json!({ "status": "UP" })).await;
+            answer(&server, "metrics/http.server.requests", requests(outcomes)).await;
+            assert!(diagnose(&server).await.unwrap().starts_with(expected));
+        }
     }
 
     #[tokio::test]

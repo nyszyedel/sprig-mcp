@@ -303,11 +303,18 @@ fn shadowed_rule(entry: &Value) -> String {
         Some(bean) => bean.to_owned(),
         None => format!("chain #{}", entry["order"]),
     };
+    let reason = if entry["shadowedBy"].is_null() {
+        format!("the chain only handles {}", text(&entry["chainMatcher"]))
+    } else {
+        format!(
+            "{} comes first and matches these requests",
+            rule(&entry["shadowedBy"])
+        )
+    };
     format!(
-        "{} for {} in {chain} never applies: {} comes first and matches these requests.",
+        "{} for {} in {chain} never applies: {reason}.",
         text(&entry["rule"]["access"]),
-        text(&entry["pattern"]),
-        rule(&entry["shadowedBy"])
+        text(&entry["pattern"])
     )
 }
 
@@ -511,6 +518,17 @@ mod tests {
         let expected = "hasRole('ADMIN') for /api/admin/** in api never applies: PathPattern [/api/**] -> authenticated comes first and matches these requests.";
         assert_eq!(problems(&report), [expected]);
         assert!(summarize(&report).ends_with(&format!("Rules that never apply:\n  {expected}")));
+
+        let outside = json!({ "shadowedRules": [{
+            "chain": null, "order": 2, "chainMatcher": "PathPattern [/api/**]", "pattern": "/admin/**",
+            "rule": { "access": "denyAll" }, "shadowedBy": null
+        }] });
+        assert_eq!(
+            problems(&outside),
+            [
+                "denyAll for /admin/** in chain #2 never applies: the chain only handles PathPattern [/api/**]."
+            ]
+        );
     }
 
     #[test]

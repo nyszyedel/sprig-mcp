@@ -9,6 +9,8 @@ pub struct Request<'a> {
     pub path: &'a str,
     pub roles: &'a str,
     pub authorities: &'a str,
+    pub origin: &'a str,
+    pub headers: &'a str,
 }
 
 /// Follows a request through the application: the controller method, Spring Security and how it went so far.
@@ -19,6 +21,8 @@ pub async fn explain(actuator: &Actuator, request: &Request<'_>) -> Result<Strin
         ("method", request.method),
         ("roles", request.roles),
         ("authorities", request.authorities),
+        ("origin", request.origin),
+        ("headers", request.headers),
     ];
     let (mappings, simulation) = tokio::join!(
         actuator.get("mappings"),
@@ -28,7 +32,11 @@ pub async fn explain(actuator: &Actuator, request: &Request<'_>) -> Result<Strin
     let handlers = Handlers::of(&mappings, request.method, path);
     let mut lines = vec![handlers.describe(request.method, path)];
     lines.push(match &simulation {
-        Ok(result) => format!("Security: {}", security::simulation(result)),
+        Ok(result) => format!(
+            "Security: {}{}",
+            security::simulation(result),
+            security::cors(result, request.origin)
+        ),
         Err(_) => "Security: unknown, add spring-security-inspector to the application to see it: https://github.com/nyszyedel/spring-security-inspector".to_owned(),
     });
     if let Ok(result) = &simulation
@@ -360,6 +368,8 @@ mod tests {
             path: "/admin/users/bob?force=true",
             roles: "USER",
             authorities: "",
+            origin: "",
+            headers: "",
         };
         assert_eq!(
             explain(&actuator, &request).await.unwrap(),

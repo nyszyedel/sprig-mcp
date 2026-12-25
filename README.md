@@ -39,7 +39,7 @@ A single binary, no JVM or Node.js needed.
 | `heap_histogram` | `/heapdump` | Which classes fill the memory, and which grew since the last call? Only with `--allow-heap-dump` |
 | `caches` | `/caches` | Which caches exist and which cache manager and store do they use? |
 | `security` | `/securityfilterchains` | Which filter chains and authorization rules exist, which chains are never reached, which method security annotations are not checked, which endpoints are open? |
-| `simulate_request` | `/securityfilterchains/{path}` | Which chain handles a request and is it granted for these roles? |
+| `simulate_request` | `/securityfilterchains/{path}` | Which chain handles a request and is it granted for these roles? With an origin: does CORS block it, and why? |
 | `explain_request` | `/mappings`, `/securityfilterchains/{path}`, `/metrics` | Why does this request fail? Controller method or 404/405, security decision, CSRF, past requests |
 | `set_log_level` | `POST /loggers/{name}` | Turn on DEBUG for a logger while investigating, only with `--allow-writes` |
 | `evict_cache` | `DELETE /caches/{name}` | Clear a cache to rule out stale entries, only with `--allow-writes` |

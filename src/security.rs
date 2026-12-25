@@ -241,6 +241,26 @@ pub fn simulation(result: &Value) -> String {
     lines.join("\n")
 }
 
+/// Whether CORS blocks the simulated request, as an additional line. Empty if no origin was given.
+pub fn cors(result: &Value, origin: &str) -> String {
+    if origin.is_empty() {
+        return String::new();
+    }
+    let cors = &result["cors"];
+    if cors.is_null() {
+        return "\n  CORS: not checked, this needs spring-security-inspector 1.0".to_owned();
+    }
+    let outcome = match cors["allowed"].as_bool() {
+        Some(true) => "ALLOWED",
+        Some(false) => "BLOCKED",
+        None => "unknown",
+    };
+    format!(
+        "\n  CORS for {origin}: {outcome}. {}",
+        text(&cors["explanation"])
+    )
+}
+
 fn chains(chains: &Value) -> String {
     let chains = items(chains);
     if chains.is_empty() {
@@ -603,5 +623,17 @@ mod tests {
              handled by #0 for any request\n  \
              because of PathPattern [/orders/**] -> authenticated"
         );
+    }
+
+    #[test]
+    fn tells_whether_cors_blocks_the_request() {
+        let blocked =
+            json!({ "cors": { "allowed": false, "explanation": "The origin is not allowed." } });
+        assert_eq!(
+            cors(&blocked, "https://shop.example.com"),
+            "\n  CORS for https://shop.example.com: BLOCKED. The origin is not allowed."
+        );
+        assert_eq!(cors(&blocked, ""), "");
+        assert!(cors(&json!({}), "https://shop.example.com").contains("not checked"));
     }
 }

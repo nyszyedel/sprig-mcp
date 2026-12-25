@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `simulate_request` and `explain_request` take the origin of a web page and tell whether CORS blocks its request and why, needs spring-security-inspector 1.0
+
 ## 0.6.0
 
 - `config` shows the environment variable that overrides a property, before it reported the overridden value

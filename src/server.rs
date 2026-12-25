@@ -63,6 +63,10 @@ pub struct SimulateRequest {
     roles: Option<Vec<String>>,
     /// Authorities used as they are, e.g. ["SCOPE_read"].
     authorities: Option<Vec<String>>,
+    /// Origin of a web page that sends the request with JavaScript, e.g. `https://shop.example.com`. Checks CORS as well.
+    origin: Option<String>,
+    /// Headers that this page sets, e.g. ["Authorization", "Content-Type"].
+    headers: Option<Vec<String>>,
     /// Name of the application to inspect. Only needed when several are configured, see the server instructions.
     app: Option<String>,
 }
@@ -434,7 +438,7 @@ impl Sprig {
     }
 
     #[tool(
-        description = "Simulates a request against Spring Security without sending it: which filter chain handles it and whether access is granted for the given roles or an anonymous user. Needs spring-security-inspector in the application."
+        description = "Simulates a request against Spring Security without sending it: which filter chain handles it and whether access is granted for the given roles or an anonymous user. With an origin it also tells whether CORS blocks the request and why. Needs spring-security-inspector in the application."
     )]
     async fn simulate_request(
         &self,
@@ -448,20 +452,24 @@ impl Sprig {
         let roles = request.roles.unwrap_or_default().join(",");
         let authorities = request.authorities.unwrap_or_default().join(",");
         let method = request.method.unwrap_or_else(|| "GET".to_owned());
+        let headers = request.headers.unwrap_or_default().join(",");
+        let origin = request.origin.unwrap_or_default();
         let query = [
             ("method", method.as_str()),
             ("roles", roles.as_str()),
             ("authorities", authorities.as_str()),
+            ("origin", origin.as_str()),
+            ("headers", headers.as_str()),
         ];
         self.actuator(request.app.as_deref())?
             .get_with("securityfilterchains", &path, &query)
             .await
-            .map(|value| security::simulation(&value))
+            .map(|value| security::simulation(&value) + &security::cors(&value, &origin))
             .map_err(|error| inspector_hint(format!("{error:#}")))
     }
 
     #[tool(
-        description = "Explains what happens to a request without sending it: which controller method handles it or why none does (404, 405), which security filter chain applies and whether access is granted, whether a CSRF token is needed, and how such requests went so far. A good first step for a request that fails."
+        description = "Explains what happens to a request without sending it: which controller method handles it or why none does (404, 405), which security filter chain applies and whether access is granted, whether a CSRF token is needed, whether CORS blocks it if an origin is given, and how such requests went so far. A good first step for a request that fails."
     )]
     async fn explain_request(
         &self,
@@ -473,6 +481,8 @@ impl Sprig {
             path: &request.path,
             roles: &request.roles.unwrap_or_default().join(","),
             authorities: &request.authorities.unwrap_or_default().join(","),
+            origin: &request.origin.unwrap_or_default(),
+            headers: &request.headers.unwrap_or_default().join(","),
         };
         request::explain(self.actuator(request.app.as_deref())?, &request_to_explain).await
     }

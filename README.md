@@ -27,6 +27,7 @@ A single binary, no JVM or Node.js needed.
 | `scheduled_tasks` | `/scheduledtasks` | When does a scheduled job run and did its last run fail? |
 | `quartz_jobs` | `/quartz` | Which Quartz jobs exist, when do they run and is a trigger paused? |
 | `http_exchanges` | `/httpexchanges` | Which recent requests failed or were slow? |
+| `audit_events` | `/auditevents` | Who failed to log in or was denied access, how often and why? |
 | `migrations` | `/flyway`, `/liquibase` | Which schema version is the database on and which migrations are pending? |
 | `logfile` | `/logfile` | What did the application log last, and which lines mention an error or class? |
 | `exceptions` | `/logfile` | Which exceptions occur, how often, and where in the code? |
@@ -45,7 +46,7 @@ A single binary, no JVM or Node.js needed.
 | `set_log_level` | `POST /loggers/{name}` | Turn on DEBUG for a logger while investigating, only with `--allow-writes` |
 | `evict_cache` | `DELETE /caches/{name}` | Clear a cache to rule out stale entries, only with `--allow-writes` |
 
-`security` and `simulate_request` need [spring-security-inspector](https://github.com/nyszyedel/spring-security-inspector) in the application, `explain_request` shows more with it. `http_exchanges` needs an `HttpExchangeRepository` bean, e.g. `InMemoryHttpExchangeRepository`, otherwise Spring Boot does not record requests. `startup` needs a `BufferingApplicationStartup` on the `SpringApplication`. `dependencies` needs an SBOM, which Spring Boot packages when the build applies the CycloneDX plugin. `logfile` and `exceptions` need `logging.file.name` or `logging.file.path`, and pass log lines to the agent as they are, so check that the log contains no secrets.
+`security` and `simulate_request` need [spring-security-inspector](https://github.com/nyszyedel/spring-security-inspector) in the application, `explain_request` shows more with it. `http_exchanges` needs an `HttpExchangeRepository` bean, e.g. `InMemoryHttpExchangeRepository`, otherwise Spring Boot does not record requests. `audit_events` needs an `AuditEventRepository` bean the same way, e.g. `InMemoryAuditEventRepository`. `startup` needs a `BufferingApplicationStartup` on the `SpringApplication`. `dependencies` needs an SBOM, which Spring Boot packages when the build applies the CycloneDX plugin. `logfile` and `exceptions` need `logging.file.name` or `logging.file.path`, and pass log lines to the agent as they are, so check that the log contains no secrets.
 
 ## Prompts
 
@@ -210,7 +211,7 @@ services:
 The application needs the endpoints exposed, for example in `application.properties`:
 
 ```properties
-management.endpoints.web.exposure.include=health,info,mappings,beans,env,configprops,conditions,metrics,loggers,scheduledtasks,quartz,caches,threaddump,startup,sbom,httpexchanges,logfile,flyway,liquibase,securityfilterchains
+management.endpoints.web.exposure.include=health,info,mappings,beans,env,configprops,conditions,metrics,loggers,scheduledtasks,quartz,caches,threaddump,startup,sbom,httpexchanges,auditevents,logfile,flyway,liquibase,securityfilterchains
 ```
 
 If the Actuator endpoints are secured, pass credentials as environment variables, so they do not show up in the process list:

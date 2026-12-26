@@ -1,4 +1,5 @@
 mod actuator;
+mod auditevents;
 mod beans;
 mod caches;
 mod check;

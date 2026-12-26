@@ -18,10 +18,10 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::{
-    actuator::Actuator, beans, caches, conditions, config, configprops, dependencies, diagnosis,
-    exceptions, health, heap, httpexchanges, info, logfile, loggers, mappings, metrics, migrations,
-    osv, osv::Osv, profile, quartz, request, scheduledtasks, security, startup, threaddump,
-    traffic,
+    actuator::Actuator, auditevents, beans, caches, conditions, config, configprops, dependencies,
+    diagnosis, exceptions, health, heap, httpexchanges, info, logfile, loggers, mappings, metrics,
+    migrations, osv, osv::Osv, profile, quartz, request, scheduledtasks, security, startup,
+    threaddump, traffic,
 };
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -159,6 +159,14 @@ pub struct EvictCacheRequest {
     /// Cache manager of the cache. Only needed when several cache managers have a cache with this name.
     cache_manager: Option<String>,
     /// Name of the application to change. Only needed when several are configured, see the server instructions.
+    app: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct AuditEventsRequest {
+    /// Part of the user name, event type, exception or address, ignoring case, e.g. "bob" or "FAILURE". Without it, all events are listed.
+    query: Option<String>,
+    /// Name of the application to inspect. Only needed when several are configured, see the server instructions.
     app: Option<String>,
 }
 
@@ -659,6 +667,20 @@ impl Sprig {
     }
 
     #[tool(
+        description = "Logins and denied requests that Spring Security reported, counted by user: failed logins with the reason, successful logins, access denied, with the time of the last one and the addresses. Helps when a user cannot log in or is denied access. Requests rejected because of a missing CSRF token are not recorded. Needs an AuditEventRepository bean in the application."
+    )]
+    async fn audit_events(
+        &self,
+        Parameters(request): Parameters<AuditEventsRequest>,
+    ) -> Result<String, String> {
+        self.fetch(request.app.clone(), "auditevents", |value| {
+            auditevents::summarize(value, request.query.as_deref())
+        })
+        .await
+        .map_err(audit_hint)
+    }
+
+    #[tool(
         description = "Database migrations managed by Flyway or Liquibase: the current schema version, applied and pending Flyway migrations or applied Liquibase change sets."
     )]
     async fn migrations(
@@ -974,6 +996,16 @@ fn repository_hint(error: String) -> String {
     if error.contains("returned 404") {
         format!(
             "{error} The endpoint only exists when the application has an HttpExchangeRepository bean, e.g. new InMemoryHttpExchangeRepository()."
+        )
+    } else {
+        error
+    }
+}
+
+fn audit_hint(error: String) -> String {
+    if error.contains("returned 404") {
+        format!(
+            "{error} The endpoint only exists when the application has an AuditEventRepository bean, e.g. new InMemoryAuditEventRepository()."
         )
     } else {
         error

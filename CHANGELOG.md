@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `audit_events` tool for failed logins and denied access
 - `exceptions` tool that counts the exceptions in the log by root cause and place in the code, those since the last start of the application first, with the methods that led to them
 - `--diagnose` prints the problems of the applications and fails if there are any, for scripts and pipelines
 - `diagnose` reports timeouts of the database connection pool and too many open files

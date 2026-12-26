@@ -6,6 +6,7 @@
 - `exceptions` tool that counts the exceptions in the log by root cause and place in the code, those since the last start of the application first, with the methods that led to them
 - `--diagnose` prints the problems of the applications and fails if there are any, for scripts and pipelines
 - `diagnose` reports timeouts of the database connection pool and too many open files
+- `explain_request` tells when the client gets a 401 or 403 instead of the real error, needs spring-security-inspector 1.0
 - `security` and `diagnose` report when a denied error page turns every 404 and 500 into a 401 or 403, needs spring-security-inspector 1.0
 - `security` and `diagnose` report chains that use sessions without CSRF protection, needs spring-security-inspector 1.0
 - `diagnose` names the most frequent exceptions if the log file is exposed

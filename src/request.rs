@@ -44,6 +44,12 @@ pub async fn explain(actuator: &Actuator, request: &Request<'_>) -> Result<Strin
     {
         lines.push(line);
     }
+    if matches!(&simulation, Ok(result) if result["granted"] == true)
+        && let Ok(report) = actuator.get("securityfilterchains").await
+        && let Some(line) = hidden_errors(&report)
+    {
+        lines.push(line);
+    }
     if let Some(pattern) = handlers.pattern() {
         lines.push(history(actuator, request.method, pattern).await);
     }
@@ -133,6 +139,13 @@ fn csrf(method: &str, simulation: &Value) -> Option<String> {
         line.push_str(", unless the chain ignores this path");
     }
     Some(line)
+}
+
+fn hidden_errors(report: &Value) -> Option<String> {
+    let page = report["hiddenErrors"]["path"].as_str()?;
+    Some(format!(
+        "Errors: anonymous users may not see {page}, so they get a 401, a 403 or the login page instead of a 400, 404 or 500. Fix: dispatcherTypeMatchers(DispatcherType.ERROR).permitAll() as the first rule"
+    ))
 }
 
 fn needs_csrf_token(method: &str, chain: &Value) -> bool {
@@ -474,5 +487,15 @@ mod tests {
                 .unwrap()
                 .ends_with("unless the chain ignores this path")
         );
+    }
+
+    #[test]
+    fn warns_that_errors_arrive_as_a_missing_login() {
+        let report = json!({ "hiddenErrors": { "path": "/error", "chain": "api" } });
+        assert!(hidden_errors(&report).unwrap().starts_with(
+            "Errors: anonymous users may not see /error, so they get a 401, a 403 or the login page"
+        ));
+        assert_eq!(hidden_errors(&json!({ "hiddenErrors": null })), None);
+        assert_eq!(hidden_errors(&json!({})), None);
     }
 }

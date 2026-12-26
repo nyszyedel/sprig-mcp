@@ -39,7 +39,7 @@ A single binary, no JVM or Node.js needed.
 | `thread_dump` | `/threaddump` | Why does the application hang: which threads are deadlocked or wait for which lock? |
 | `profile` | `/threaddump` | Which methods use the CPU or wait right now? Samples for some seconds, without an agent in the application |
 | `heap_histogram` | `/heapdump` | Which classes fill the memory, and which grew since the last call? Only with `--allow-heap-dump` |
-| `caches` | `/caches` | Which caches exist and which cache manager and store do they use? |
+| `caches` | `/caches`, `/metrics` | Which caches exist, which cache manager and store do they use, and how often does a read find a value? |
 | `security` | `/securityfilterchains` | Which filter chains and authorization rules exist, which chains are never reached, which method security annotations are not checked, which endpoints are open? |
 | `simulate_request` | `/securityfilterchains/{path}` | Which chain handles a request and is it granted for these roles? With an origin: does CORS block it, and why? |
 | `explain_request` | `/mappings`, `/securityfilterchains/{path}`, `/metrics` | Why does this request fail? Controller method or 404/405, security decision, CSRF, past requests |

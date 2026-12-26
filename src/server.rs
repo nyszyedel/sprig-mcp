@@ -636,16 +636,14 @@ impl Sprig {
     }
 
     #[tool(
-        description = "Caches of the application grouped by cache manager, with the store behind each cache."
+        description = "Caches of the application grouped by cache manager, with the store behind each cache. Shows how often a read found a value, if the cache records statistics, to see whether it is worth it."
     )]
     async fn caches(
         &self,
         Parameters(request): Parameters<CachesRequest>,
     ) -> Result<String, String> {
-        self.fetch(request.app.clone(), "caches", |value| {
-            caches::summarize(value, request.query.as_deref())
-        })
-        .await
+        let actuator = self.actuator(request.app.as_deref())?;
+        caches::list(actuator, request.query.as_deref()).await
     }
 
     #[tool(

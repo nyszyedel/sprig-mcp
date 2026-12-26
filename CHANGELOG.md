@@ -10,6 +10,7 @@
 - `security` and `diagnose` report when a denied error page turns every 404 and 500 into a 401 or 403, needs spring-security-inspector 1.0
 - `security` and `diagnose` report chains that use sessions without CSRF protection, needs spring-security-inspector 1.0
 - Prompt `slow_application`
+- `caches` shows the hit rate of caches that record statistics
 - `diagnose` names the most frequent exceptions if the log file is exposed
 - `explain_request` shows the exceptions of the controller method if the log file is exposed
 - `simulate_request` and `explain_request` take the origin of a web page and tell whether CORS blocks its request and why, needs spring-security-inspector 1.0

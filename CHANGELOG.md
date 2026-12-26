@@ -8,6 +8,7 @@
 - `diagnose` reports timeouts of the database connection pool and too many open files
 - `explain_request` tells when the client gets a 401 or 403 instead of the real error, needs spring-security-inspector 1.0
 - `security` and `diagnose` report when a denied error page turns every 404 and 500 into a 401 or 403, needs spring-security-inspector 1.0
+- `security` and `diagnose` report chains that share sessions with every website through CORS, needs spring-security-inspector 1.0
 - `security` and `diagnose` report chains that use sessions without CSRF protection, needs spring-security-inspector 1.0
 - Prompt `slow_application`
 - `caches` shows the hit rate of caches that record statistics

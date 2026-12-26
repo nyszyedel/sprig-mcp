@@ -53,6 +53,17 @@ pub fn summarize(report: &Value) -> String {
                 .join("\n")
         ));
     }
+    let shared = items(&report["unsafeCors"]);
+    if !shared.is_empty() {
+        sections.push(format!(
+            "Sessions shared with every website:\n{}",
+            shared
+                .iter()
+                .map(|entry| format!("  {}", unsafe_cors(entry)))
+                .collect::<Vec<_>>()
+                .join("\n")
+        ));
+    }
     if let Some(hidden) = hidden_errors(report) {
         sections.push(format!("Hidden errors:\n  {hidden}"));
     }
@@ -345,21 +356,30 @@ fn hidden_errors(report: &Value) -> Option<String> {
     ))
 }
 
-fn unprotected_session(entry: &Value) -> String {
-    let chain = entry["chain"]
+fn chain_of(entry: &Value) -> String {
+    entry["chain"]
         .as_str()
-        .map_or_else(|| format!("chain #{}", entry["order"]), str::to_owned);
+        .map_or_else(|| format!("chain #{}", entry["order"]), str::to_owned)
+}
+
+fn unsafe_cors(entry: &Value) -> String {
     format!(
-        "{chain} for {} accepts the session of a logged-in user without checking CSRF tokens, so other websites can send requests in the user's name.",
+        "{} accepts the session of a logged-in user and CORS allows every origin together with credentials, e.g. for {}, so any website may read the user's data. Fix: list the trusted origins or remove allowCredentials",
+        chain_of(entry),
+        text(&entry["endpoint"])
+    )
+}
+
+fn unprotected_session(entry: &Value) -> String {
+    format!(
+        "{} for {} accepts the session of a logged-in user without checking CSRF tokens, so other websites can send requests in the user's name.",
+        chain_of(entry),
         text(&entry["chainMatcher"])
     )
 }
 
 fn shadowed_rule(entry: &Value) -> String {
-    let chain = match entry["chain"].as_str() {
-        Some(bean) => bean.to_owned(),
-        None => format!("chain #{}", entry["order"]),
-    };
+    let chain = chain_of(entry);
     let reason = if entry["shadowedBy"].is_null() {
         format!("the chain only handles {}", text(&entry["chainMatcher"]))
     } else {
@@ -438,6 +458,7 @@ pub fn problems(report: &Value) -> Vec<String> {
                 .iter()
                 .map(unprotected_session),
         )
+        .chain(items(&report["unsafeCors"]).iter().map(unsafe_cors))
         .chain(hidden_errors(report))
         .chain(ignored)
         .chain(exposed)
@@ -605,6 +626,18 @@ mod tests {
             summarize(&report)
                 .ends_with(&format!("Sessions without CSRF protection:\n  {expected}"))
         );
+    }
+
+    #[test]
+    fn finds_sessions_shared_with_every_website() {
+        let report = json!({ "chains": [], "unsafeCors": [
+            { "chain": "webChain", "order": 1, "endpoint": "GET /account" },
+            { "chain": null, "order": 2, "endpoint": "GET /orders" }
+        ] });
+        let problems = problems(&report);
+        assert!(problems[0].starts_with("webChain accepts the session of a logged-in user and CORS allows every origin together with credentials, e.g. for GET /account"));
+        assert!(problems[1].starts_with("chain #2 accepts"));
+        assert!(summarize(&report).contains("Sessions shared with every website:\n  webChain"));
     }
 
     #[test]

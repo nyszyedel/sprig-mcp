@@ -116,6 +116,12 @@ To see first which tools work with your application and what the others need:
 sprig-mcp --check --url http://localhost:8080/actuator
 ```
 
+`--diagnose` prints what the `diagnose` tool finds, without an MCP client. It fails if there is a problem, so a pipeline can check a deployment with it:
+
+```bash
+sprig-mcp --diagnose --url https://staging.example.com/actuator
+```
+
 Or add it to any other MCP client, for example Cursor's `mcp.json`:
 
 ```json

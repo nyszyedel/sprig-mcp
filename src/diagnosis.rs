@@ -1,12 +1,14 @@
 use std::time::Duration;
 
+use anyhow::bail;
 use serde_json::Value;
 
 use crate::{
     actuator::Actuator, exceptions, health, httpexchanges, metrics, migrations, scheduledtasks,
-    security, threaddump,
+    security, server::App, threaddump,
 };
 
+const HEALTHY: &str = "No problems found.";
 const HEAP_LIMIT: f64 = 0.9;
 const BETWEEN_DUMPS: Duration = Duration::from_millis(500);
 
@@ -14,6 +16,23 @@ const BETWEEN_DUMPS: Duration = Duration::from_millis(500);
 struct Check {
     name: &'static str,
     result: Result<Vec<String>, String>,
+}
+
+/// Prints the problems of each application, for scripts that check a deployment.
+pub async fn print(apps: &[App]) -> anyhow::Result<()> {
+    let mut unhealthy = Vec::new();
+    for app in apps {
+        println!("{} ({})", app.name, app.url);
+        let report = run(&app.actuator).await.unwrap_or_else(|error| error);
+        println!("{report}\n");
+        if !report.starts_with(HEALTHY) {
+            unhealthy.push(app.name.as_str());
+        }
+    }
+    if !unhealthy.is_empty() {
+        bail!("problems in {}", unhealthy.join(", "));
+    }
+    Ok(())
 }
 
 pub async fn run(actuator: &Actuator) -> Result<String, String> {
@@ -92,7 +111,7 @@ fn report(checks: &[Check]) -> String {
             .join(", ")
     };
     let mut lines = vec![match problems.len() {
-        0 => "No problems found.".to_owned(),
+        0 => HEALTHY.to_owned(),
         1 => "1 problem found:".to_owned(),
         count => format!("{count} problems found:"),
     }];
@@ -288,6 +307,27 @@ mod tests {
             answer(&server, "metrics/http.server.requests", requests(outcomes)).await;
             assert!(diagnose(&server).await.unwrap().starts_with(expected));
         }
+    }
+
+    #[tokio::test]
+    async fn tells_a_script_which_applications_have_problems() {
+        let up = MockServer::start().await;
+        answer(&up, "health", json!({ "status": "UP" })).await;
+        let down = MockServer::start().await;
+        answer(&down, "health", json!({ "status": "DOWN" })).await;
+        let app = |name: &str, server: &MockServer| {
+            let url = format!("{}/actuator", server.uri());
+            App {
+                name: name.to_owned(),
+                actuator: Actuator::new(&url, Auth::None).unwrap(),
+                url,
+            }
+        };
+        assert!(print(&[app("orders", &up)]).await.is_ok());
+        let error = print(&[app("orders", &up), app("billing", &down)])
+            .await
+            .unwrap_err();
+        assert_eq!(error.to_string(), "problems in billing");
     }
 
     #[tokio::test]

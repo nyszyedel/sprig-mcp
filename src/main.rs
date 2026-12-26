@@ -115,6 +115,10 @@ struct Args {
     #[arg(long, conflicts_with = "http")]
     check: bool,
 
+    /// Print the problems of the configured applications and exit, with an error code if there are any.
+    #[arg(long, conflicts_with_all = ["http", "check"])]
+    diagnose: bool,
+
     /// Allow tools that change the running application: set_log_level and evict_cache.
     #[arg(long)]
     allow_writes: bool,
@@ -245,9 +249,13 @@ async fn main() -> Result<()> {
     let allowed_hosts = args.allowed_host.clone();
     let token = args.http_token.clone();
     let only_check = args.check;
+    let only_diagnose = args.diagnose;
     let apps = args.apps()?;
     if only_check {
         return check::run(&apps).await;
+    }
+    if only_diagnose {
+        return diagnosis::print(&apps).await;
     }
     let sprig = Sprig::new(apps, permissions);
     match http {

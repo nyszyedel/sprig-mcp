@@ -5,7 +5,8 @@ use serde_json::Value;
 const DIFFERENCES: usize = 50;
 const OPEN_ENDPOINTS: usize = 40;
 /// Actuator endpoints that reveal secrets or change the application.
-const SENSITIVE: [&str; 9] = [
+const SENSITIVE: [&str; 10] = [
+    "auditevents",
     "configprops",
     "env",
     "heapdump",
@@ -37,6 +38,17 @@ pub fn summarize(report: &Value) -> String {
             rules
                 .iter()
                 .map(|entry| format!("  {}", shadowed_rule(entry)))
+                .collect::<Vec<_>>()
+                .join("\n")
+        ));
+    }
+    let sessions = items(&report["missingCsrfProtection"]);
+    if !sessions.is_empty() {
+        sections.push(format!(
+            "Sessions without CSRF protection:\n{}",
+            sessions
+                .iter()
+                .map(|entry| format!("  {}", unprotected_session(entry)))
                 .collect::<Vec<_>>()
                 .join("\n")
         ));
@@ -318,6 +330,16 @@ fn shadowed_chain(entry: &Value) -> String {
 }
 
 /// Reported by spring-security-inspector 1.0 and later.
+fn unprotected_session(entry: &Value) -> String {
+    let chain = entry["chain"]
+        .as_str()
+        .map_or_else(|| format!("chain #{}", entry["order"]), str::to_owned);
+    format!(
+        "{chain} for {} accepts the session of a logged-in user without checking CSRF tokens, so other websites can send requests in the user's name.",
+        text(&entry["chainMatcher"])
+    )
+}
+
 fn shadowed_rule(entry: &Value) -> String {
     let chain = match entry["chain"].as_str() {
         Some(bean) => bean.to_owned(),
@@ -396,6 +418,11 @@ pub fn problems(report: &Value) -> Vec<String> {
         .iter()
         .map(shadowed_chain)
         .chain(items(&report["shadowedRules"]).iter().map(shadowed_rule))
+        .chain(
+            items(&report["missingCsrfProtection"])
+                .iter()
+                .map(unprotected_session),
+        )
         .chain(ignored)
         .chain(exposed)
         .collect()
@@ -548,6 +575,19 @@ mod tests {
             [
                 "denyAll for /admin/** in chain #2 never applies: the chain only handles PathPattern [/api/**]."
             ]
+        );
+    }
+
+    #[test]
+    fn finds_sessions_without_csrf_protection() {
+        let report = json!({ "chains": [], "missingCsrfProtection": [
+            { "chain": "api", "order": 0, "chainMatcher": "PathPattern [/api/**]" }
+        ] });
+        let expected = "api for PathPattern [/api/**] accepts the session of a logged-in user without checking CSRF tokens, so other websites can send requests in the user's name.";
+        assert_eq!(problems(&report), [expected]);
+        assert!(
+            summarize(&report)
+                .ends_with(&format!("Sessions without CSRF protection:\n  {expected}"))
         );
     }
 

@@ -47,7 +47,7 @@ impl Sprig {
         user(format!(
             "Find out why the request {} {} to the running Spring Boot application fails.{}\n\n\
              1. Call `explain_request` with its path, method and the roles of the user. It shows the controller method, the security decision and earlier results.\n\
-             2. If access is denied, compare the security chain with the configuration in the code. If the handler fails, look for the exception with `exceptions`.\n\
+             2. If access is denied, compare the security chain with the configuration in the code, and look for failed logins with `audit_events` if it is available. If the handler fails, look for the exception with `exceptions`.\n\
              3. Check the configuration the handler depends on with `config` and `beans`.\n\n\
              Report the cause and suggest a fix.",
             request.method,
@@ -72,7 +72,7 @@ impl Sprig {
     async fn security_review(&self) -> Vec<PromptMessage> {
         user(
             "Review the Spring Security setup of the running application.\n\n\
-             1. Call `security` for the filter chains, chains that are never reached, rules that never apply, annotations that are not checked and the endpoints an anonymous user can call.\n\
+             1. Call `security` for the filter chains, chains that are never reached, rules that never apply, annotations that are not checked, sessions without CSRF protection and the endpoints an anonymous user can call.\n\
              2. If it does not list open endpoints, call `mappings` and use `simulate_request` without roles for every endpoint that reads or changes data. Use it with a normal role for admin endpoints in any case.\n\
              3. Call `vulnerabilities` if it is available.\n\n\
              List endpoints that are open or too open, the most critical first, with the rule that causes it and the change you suggest."

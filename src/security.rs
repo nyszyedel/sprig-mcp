@@ -53,6 +53,9 @@ pub fn summarize(report: &Value) -> String {
                 .join("\n")
         ));
     }
+    if let Some(hidden) = hidden_errors(report) {
+        sections.push(format!("Hidden errors:\n  {hidden}"));
+    }
     let methods = items(&report["securedMethods"]);
     if !methods.is_empty() {
         sections.push(format!(
@@ -330,6 +333,18 @@ fn shadowed_chain(entry: &Value) -> String {
 }
 
 /// Reported by spring-security-inspector 1.0 and later.
+fn hidden_errors(report: &Value) -> Option<String> {
+    let hidden = report["hiddenErrors"].as_object()?;
+    let chain = hidden["chain"]
+        .as_str()
+        .map_or_else(|| format!("chain #{}", hidden["order"]), str::to_owned);
+    Some(format!(
+        "{chain} denies the error page {} to anonymous users. If {} fails, they get a 401, a 403 or the login page instead of the 400, 404 or 500. Fix: dispatcherTypeMatchers(DispatcherType.ERROR).permitAll() as the first rule.",
+        text(&hidden["path"]),
+        text(&hidden["example"])
+    ))
+}
+
 fn unprotected_session(entry: &Value) -> String {
     let chain = entry["chain"]
         .as_str()
@@ -423,6 +438,7 @@ pub fn problems(report: &Value) -> Vec<String> {
                 .iter()
                 .map(unprotected_session),
         )
+        .chain(hidden_errors(report))
         .chain(ignored)
         .chain(exposed)
         .collect()
@@ -589,6 +605,17 @@ mod tests {
             summarize(&report)
                 .ends_with(&format!("Sessions without CSRF protection:\n  {expected}"))
         );
+    }
+
+    #[test]
+    fn finds_hidden_errors() {
+        let report = json!({ "chains": [], "hiddenErrors": {
+            "path": "/error", "chain": "api", "order": 0, "rule": null, "example": "POST /login"
+        } });
+        let expected = "api denies the error page /error to anonymous users. If POST /login fails, they get a 401, a 403 or the login page instead of the 400, 404 or 500. Fix: dispatcherTypeMatchers(DispatcherType.ERROR).permitAll() as the first rule.";
+        assert_eq!(problems(&report), [expected]);
+        assert!(summarize(&report).ends_with(&format!("Hidden errors:\n  {expected}")));
+        assert!(problems(&json!({ "hiddenErrors": null })).is_empty());
     }
 
     #[test]

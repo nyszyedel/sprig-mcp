@@ -1,5 +1,5 @@
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     iter,
 };
 
@@ -9,6 +9,7 @@ use crate::profile;
 
 const LIMIT: usize = 15;
 const OLD_LIMIT: usize = 5;
+const CALLERS: usize = 3;
 const PROBLEMS: usize = 3;
 /// How much of the end of the log to read.
 pub const LOG_BYTES: usize = 2 * 1024 * 1024;
@@ -139,6 +140,10 @@ impl Group {
         let root = trace.root();
         let mut lines = vec![format!("{}x {}", self.count, root.describe())];
         lines.push(format!("  at {}", trace.place()));
+        let callers = trace.callers();
+        if !callers.is_empty() {
+            lines.push(format!("  called by {}", callers.join(" < ")));
+        }
         let outer: Vec<&str> = trace.causes[..trace.causes.len() - 1]
             .iter()
             .map(|cause| cause.class.as_str())
@@ -172,6 +177,20 @@ impl Trace {
             .find(|frame| is_own(frame))
             .or(self.root().frames.first())
             .map_or("?", String::as_str)
+    }
+
+    /// The methods of the application that led to the place, the closest first.
+    fn callers(&self) -> Vec<&str> {
+        let mut methods = HashSet::new();
+        self.causes
+            .iter()
+            .rev()
+            .flat_map(|cause| &cause.frames)
+            .filter(|frame| is_own(frame) && methods.insert(frame.split('(').next()))
+            .skip(1)
+            .take(CALLERS)
+            .map(String::as_str)
+            .collect()
     }
 
     fn contains(&self, needle: &str) -> bool {
@@ -388,8 +407,31 @@ java.net.ConnectException
   last: 2026-12-25T09:00:03 ERROR [jobs] Unexpected error occurred in scheduled task
 1x java.lang.IllegalStateException: no stock
   at com.example.Orders.find(Orders.java:12)
+  called by com.example.Filter.doFilter(Filter.java:20)
   wrapped in jakarta.servlet.ServletException
   last: 2026-12-25T09:00:00 ERROR [main] Servlet.service() threw exception"
+        );
+    }
+
+    #[test]
+    fn shows_the_methods_that_led_to_the_exception() {
+        let log = "ERROR failed
+com.example.ApiException: failed
+\tat com.example.Api.get(Api.java:9)
+\tat org.springframework.web.Servlet.doGet(Servlet.java:3)
+Caused by: com.example.StockException: empty
+\tat com.example.Stock.take(Stock.java:5)
+\tat com.example.Orders$$SpringCGLIB$$0.find(<generated>)
+\tat com.example.Orders.find(Orders.java:7)
+\tat com.example.Api.get(Api.java:8)
+\t... 1 common frames omitted
+";
+        assert!(
+            summarize(log, None).contains(
+                "\n  at com.example.Stock.take(Stock.java:5)\n  called by com.example.Orders.find(Orders.java:7) < com.example.Api.get(Api.java:8)\n"
+            ),
+            "{}",
+            summarize(log, None)
         );
     }
 

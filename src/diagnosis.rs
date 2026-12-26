@@ -10,6 +10,7 @@ use crate::{
 
 const HEALTHY: &str = "No problems found.";
 const HEAP_LIMIT: f64 = 0.9;
+const FILES_LIMIT: f64 = 0.8;
 const BETWEEN_DUMPS: Duration = Duration::from_millis(500);
 
 /// One part of the application and the problems found there, or why it could not be checked.
@@ -42,7 +43,7 @@ pub async fn run(actuator: &Actuator) -> Result<String, String> {
     {
         return Err(format!("{error:#}"));
     }
-    let (threads, exchanges, failures, tasks, flyway, chains, memory, connections, log) = tokio::join!(
+    let (threads, exchanges, failures, tasks, flyway, chains, memory, connections, files, log) = tokio::join!(
         threads(actuator),
         actuator.get("httpexchanges"),
         server_errors(actuator),
@@ -50,7 +51,8 @@ pub async fn run(actuator: &Actuator) -> Result<String, String> {
         actuator.get("flyway"),
         actuator.get("securityfilterchains"),
         heap(actuator),
-        gauge(actuator, "hikaricp.connections.pending", &[]),
+        connections(actuator),
+        open_files(actuator),
         logged_errors(actuator),
     );
     let check = |name, result: anyhow::Result<Value>, problems: fn(&Value) -> Vec<String>| Check {
@@ -69,7 +71,10 @@ pub async fn run(actuator: &Actuator) -> Result<String, String> {
         Check {
             name: "all requests",
             result: failures.map(|failures| {
-                positive(failures, "requests failed with a server error since the start, see slow_endpoints")
+                positive(
+                    failures,
+                    "requests failed with a server error since the start, see slow_endpoints",
+                )
             }),
         },
         check("scheduled tasks", tasks, scheduledtasks::problems),
@@ -81,9 +86,11 @@ pub async fn run(actuator: &Actuator) -> Result<String, String> {
         },
         Check {
             name: "database connections",
-            result: connections.map(|waiting| {
-                positive(waiting, "threads wait for a database connection, see metrics hikaricp.connections.active and thread_dump")
-            }),
+            result: connections,
+        },
+        Check {
+            name: "open files",
+            result: files,
         },
         Check {
             name: "logged errors",
@@ -167,6 +174,36 @@ async fn logged_errors(actuator: &Actuator) -> Result<Vec<String>, String> {
     }
 }
 
+async fn connections(actuator: &Actuator) -> Result<Vec<String>, String> {
+    let (waiting, timeouts) = tokio::join!(
+        gauge(actuator, "hikaricp.connections.pending", &[]),
+        gauge(actuator, "hikaricp.connections.timeout", &[]),
+    );
+    let mut problems = positive(
+        waiting?,
+        "threads wait for a database connection, see metrics hikaricp.connections.active and thread_dump",
+    );
+    problems.extend(positive(
+        timeouts.unwrap_or_default(),
+        "times no database connection was free in time since the start, the pool is too small or connections are held too long",
+    ));
+    Ok(problems)
+}
+
+/// Applications that do not close files or sockets reach the limit of the operating system at some point.
+async fn open_files(actuator: &Actuator) -> Result<Vec<String>, String> {
+    let (open, max) = tokio::try_join!(
+        gauge(actuator, "process.files.open", &[]),
+        gauge(actuator, "process.files.max", &[]),
+    )?;
+    if max > 0.0 && open / max > FILES_LIMIT {
+        return Ok(vec![format!(
+            "{open} of {max} possible files and sockets are open, look for ones that are not closed"
+        )]);
+    }
+    Ok(Vec::new())
+}
+
 async fn server_errors(actuator: &Actuator) -> Result<f64, String> {
     let requests = actuator
         .get_with("metrics", &["http.server.requests"], &[])
@@ -242,13 +279,18 @@ mod tests {
         answer(&server, "metrics/jvm.memory.used", gauge(95.0)).await;
         answer(&server, "metrics/jvm.memory.max", gauge(100.0)).await;
         answer(&server, "metrics/hikaricp.connections.pending", gauge(4.0)).await;
+        answer(&server, "metrics/hikaricp.connections.timeout", gauge(2.0)).await;
+        answer(&server, "metrics/process.files.open", gauge(900.0)).await;
+        answer(&server, "metrics/process.files.max", gauge(1024.0)).await;
         assert_eq!(
             diagnose(&server).await.unwrap(),
-            "3 problems found:\n\
+            "5 problems found:\n\
              - health: db is DOWN\n\
              - heap: 95 % of the maximum heap is used, see metrics jvm.memory.used and jvm.gc.pause\n\
              - database connections: 4 threads wait for a database connection, see metrics hikaricp.connections.active and thread_dump\n\
-             Checked: health, heap, database connections.\n\
+             - database connections: 2 times no database connection was free in time since the start, the pool is too small or connections are held too long\n\
+             - open files: 900 of 1024 possible files and sockets are open, look for ones that are not closed\n\
+             Checked: health, heap, database connections, open files.\n\
              Not checked, the application does not have or expose it: threads, recent requests, all requests, scheduled tasks, Flyway migrations, Spring Security, logged errors."
         );
     }

@@ -312,7 +312,7 @@ impl Sprig {
     }
 
     #[tool(
-        description = "Looks for problems in the whole application at once: components that are down, deadlocks, failing requests and scheduled tasks, pending migrations, unreachable security chains, a full heap, exhausted database connections and logged errors. A good first step when something is wrong but it is not clear where."
+        description = "Looks for problems in the whole application at once: components that are down, deadlocks, failing requests and scheduled tasks, pending migrations, unreachable security chains, a full heap, exhausted database connections, too many open files and logged errors. A good first step when something is wrong but it is not clear where."
     )]
     async fn diagnose(
         &self,

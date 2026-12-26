@@ -56,6 +56,21 @@ impl Sprig {
         ))
     }
 
+    #[prompt(description = "Find out why the application is slow")]
+    async fn slow_application(
+        &self,
+        Parameters(request): Parameters<Problem>,
+    ) -> Vec<PromptMessage> {
+        user(format!(
+            "Find out why the running Spring Boot application is slow.{}\n\n\
+             1. Call `slow_endpoints` for the requests that take the most time and `diagnose` for full connection pools, blocked threads and memory.\n\
+             2. Call `profile` while the slow requests run. Code that computes shows up there. If it shows little, the threads wait: call `thread_dump` to see for what, usually a database, another service or a lock.\n\
+             3. Read the code of the slowest endpoint. Look for queries in a loop, calls to other services one after the other and missing caches.\n\n\
+             Report where the time goes with the numbers you measured and suggest the change that helps most. Say so if the measurements do not show a cause.",
+            noticed(request.problem)
+        ))
+    }
+
     #[prompt(description = "Look for a memory leak, needs --allow-heap-dump")]
     async fn memory_leak(&self) -> Vec<PromptMessage> {
         user(
@@ -120,6 +135,7 @@ mod tests {
                 "failing_request",
                 "memory_leak",
                 "security_review",
+                "slow_application",
                 "troubleshoot"
             ]
         );

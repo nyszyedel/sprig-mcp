@@ -56,6 +56,7 @@ MCP clients offer these as commands, in Claude Code for example `/mcp__sprig__tr
 |---|---|
 | `troubleshoot` | Finds out what is wrong with the application, starting with `diagnose` |
 | `failing_request` | Finds out why a request fails, e.g. `/mcp__sprig__failing_request POST /api/orders` |
+| `slow_application` | Finds out where the time goes, in the code, the database or a lock |
 | `memory_leak` | Compares heap histograms to find the class that grows |
 | `security_review` | Looks for open endpoints, unreachable filter chains and unchecked annotations |
 

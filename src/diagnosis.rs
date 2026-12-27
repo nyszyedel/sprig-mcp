@@ -11,6 +11,9 @@ use crate::{
 const HEALTHY: &str = "No problems found.";
 const HEAP_LIMIT: f64 = 0.9;
 const FILES_LIMIT: f64 = 0.8;
+const THREADS_LIMIT: f64 = 0.9;
+const GC_LIMIT: f64 = 0.2;
+const QUEUE_LIMIT: f64 = 100.0;
 const BETWEEN_DUMPS: Duration = Duration::from_millis(500);
 
 /// One part of the application and the problems found there, or why it could not be checked.
@@ -43,7 +46,22 @@ pub async fn run(actuator: &Actuator) -> Result<String, String> {
     {
         return Err(format!("{error:#}"));
     }
-    let (threads, exchanges, failures, tasks, flyway, chains, memory, connections, files, log) = tokio::join!(
+    // Before the other checks, because their parallel requests occupy threads too.
+    let request_threads = request_threads(actuator).await;
+    let (
+        threads,
+        exchanges,
+        failures,
+        tasks,
+        flyway,
+        chains,
+        memory,
+        collector,
+        executors,
+        connections,
+        files,
+        log,
+    ) = tokio::join!(
         threads(actuator),
         actuator.get("httpexchanges"),
         server_errors(actuator),
@@ -51,6 +69,8 @@ pub async fn run(actuator: &Actuator) -> Result<String, String> {
         actuator.get("flyway"),
         actuator.get("securityfilterchains"),
         heap(actuator),
+        gauge(actuator, "jvm.gc.overhead", &[]),
+        executors(actuator),
         connections(actuator),
         open_files(actuator),
         logged_errors(actuator),
@@ -66,6 +86,14 @@ pub async fn run(actuator: &Actuator) -> Result<String, String> {
         Check {
             name: "threads",
             result: threads,
+        },
+        Check {
+            name: "request threads",
+            result: request_threads,
+        },
+        Check {
+            name: "async tasks",
+            result: executors,
         },
         check("recent requests", exchanges, httpexchanges::problems),
         Check {
@@ -83,6 +111,10 @@ pub async fn run(actuator: &Actuator) -> Result<String, String> {
         Check {
             name: "heap",
             result: memory.map(|(used, max)| heap_problem(used, max).into_iter().collect()),
+        },
+        Check {
+            name: "garbage collection",
+            result: collector.map(|share| gc_problem(share).into_iter().collect()),
         },
         Check {
             name: "database connections",
@@ -154,6 +186,64 @@ async fn heap(actuator: &Actuator) -> Result<(f64, f64), String> {
         gauge(actuator, "jvm.memory.used", &heap),
         gauge(actuator, "jvm.memory.max", &heap)
     )
+}
+
+/// New requests wait once all threads of the web server are busy. Tomcat only reports them with
+/// `server.tomcat.mbeanregistry.enabled=true`.
+async fn request_threads(actuator: &Actuator) -> Result<Vec<String>, String> {
+    let (busy, server) = match gauge(actuator, "tomcat.threads.busy", &[]).await {
+        Ok(busy) => (busy, "tomcat"),
+        Err(_) => (gauge(actuator, "jetty.threads.busy", &[]).await?, "jetty"),
+    };
+    let max = gauge(actuator, &format!("{server}.threads.config.max"), &[]).await?;
+    if busy > 1.0 && max > 0.0 && busy / max >= THREADS_LIMIT {
+        return Ok(vec![format!(
+            "{busy} of {max} threads are busy, further requests have to wait, see profile and slow_endpoints"
+        )]);
+    }
+    Ok(Vec::new())
+}
+
+async fn executors(actuator: &Actuator) -> Result<Vec<String>, String> {
+    let queued = actuator
+        .get_with("metrics", &["executor.queued"], &[])
+        .await
+        .map_err(|error| format!("{error:#}"))?;
+    let mut problems = Vec::new();
+    for name in metrics::tag_values(&queued, "name") {
+        let tag = format!("name:{name}");
+        let tags = [("tag", tag.as_str())];
+        let (queued, remaining, active, core) = tokio::try_join!(
+            gauge(actuator, "executor.queued", &tags),
+            gauge(actuator, "executor.queue.remaining", &tags),
+            gauge(actuator, "executor.active", &tags),
+            gauge(actuator, "executor.pool.core", &tags),
+        )?;
+        problems.extend(executor_problem(&name, queued, remaining, active, core));
+    }
+    Ok(problems)
+}
+
+/// The queue of a scheduler also holds tasks that are not due yet, so its threads must be busy as well.
+fn executor_problem(
+    name: &str,
+    queued: f64,
+    remaining: f64,
+    active: f64,
+    core: f64,
+) -> Option<String> {
+    let full = queued > 0.0 && remaining == 0.0;
+    if active < core || !(full || queued >= QUEUE_LIMIT) {
+        return None;
+    }
+    let consequence = if full {
+        ", its queue is full and further tasks can be rejected"
+    } else {
+        ""
+    };
+    Some(format!(
+        "{queued} tasks wait in {name} while all of its {active} threads are busy{consequence}"
+    ))
 }
 
 /// The exceptions in the log, or only the number of errors if the log is not exposed or has no stack traces.
@@ -237,6 +327,15 @@ fn heap_problem(used: f64, max: f64) -> Option<String> {
     })
 }
 
+fn gc_problem(share: f64) -> Option<String> {
+    (share > GC_LIMIT).then(|| {
+        format!(
+            "{:.0} % of the CPU time goes into garbage collection, the heap is too small or something fills it, see metrics jvm.memory.used and jvm.gc.pause",
+            share * 100.0
+        )
+    })
+}
+
 fn positive(count: f64, problem: &str) -> Vec<String> {
     if count > 0.0 {
         vec![format!("{count} {problem}")]
@@ -291,7 +390,7 @@ mod tests {
              - database connections: 2 times no database connection was free in time since the start, the pool is too small or connections are held too long\n\
              - open files: 900 of 1024 possible files and sockets are open, look for ones that are not closed\n\
              Checked: health, heap, database connections, open files.\n\
-             Not checked, the application does not have or expose it: threads, recent requests, all requests, scheduled tasks, Flyway migrations, Spring Security, logged errors."
+             Not checked, the application does not have or expose it: threads, request threads, async tasks, recent requests, all requests, scheduled tasks, Flyway migrations, Spring Security, garbage collection, logged errors."
         );
     }
 
@@ -381,6 +480,39 @@ mod tests {
                 .unwrap_err()
                 .starts_with("cannot reach")
         );
+    }
+
+    #[tokio::test]
+    async fn reports_an_overloaded_application() {
+        let server = MockServer::start().await;
+        let gauge = |value: f64| json!({ "measurements": [{ "statistic": "VALUE", "value": value }], "availableTags": [{ "tag": "name", "values": ["mailExecutor"] }] });
+        answer(&server, "health", json!({ "status": "UP" })).await;
+        for (metric, value) in [
+            ("jetty.threads.busy", 190.0),
+            ("jetty.threads.config.max", 200.0),
+            ("jvm.gc.overhead", 0.42),
+            ("executor.queued", 250.0),
+            ("executor.queue.remaining", 1000.0),
+            ("executor.active", 8.0),
+            ("executor.pool.core", 8.0),
+        ] {
+            answer(&server, &format!("metrics/{metric}"), gauge(value)).await;
+        }
+        assert!(diagnose(&server).await.unwrap().starts_with(
+            "3 problems found:\n\
+             - request threads: 190 of 200 threads are busy, further requests have to wait, see profile and slow_endpoints\n\
+             - async tasks: 250 tasks wait in mailExecutor while all of its 8 threads are busy\n\
+             - garbage collection: 42 % of the CPU time goes into garbage collection"
+        ));
+    }
+
+    #[test]
+    fn reports_only_queues_that_do_not_drain() {
+        assert_eq!(executor_problem("scheduler", 300.0, 1e9, 0.0, 1.0), None);
+        assert_eq!(executor_problem("tasks", 5.0, 1e9, 8.0, 8.0), None);
+        assert_eq!(executor_problem("direct", 0.0, 0.0, 8.0, 8.0), None);
+        let full = executor_problem("mail", 10.0, 0.0, 2.0, 2.0).unwrap();
+        assert!(full.ends_with("its queue is full and further tasks can be rejected"));
     }
 
     #[test]

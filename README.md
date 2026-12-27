@@ -215,6 +215,12 @@ The application needs the endpoints exposed, for example in `application.propert
 management.endpoints.web.exposure.include=health,info,mappings,beans,env,configprops,conditions,metrics,loggers,scheduledtasks,quartz,caches,threaddump,startup,sbom,httpexchanges,auditevents,logfile,flyway,liquibase,securityfilterchains
 ```
 
+Tomcat reports its busy threads only with this property, `diagnose` uses it to tell that an application is overloaded:
+
+```properties
+server.tomcat.mbeanregistry.enabled=true
+```
+
 If the Actuator endpoints are secured, pass credentials as environment variables, so they do not show up in the process list:
 
 ```bash

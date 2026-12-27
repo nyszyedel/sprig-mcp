@@ -9,6 +9,7 @@ use crate::{
 };
 
 const HEALTHY: &str = "No problems found.";
+const NO_ANSWER: &str = "If the application is running, probably all of its request threads are busy or it is out of memory. With its own management.server.port, Actuator still answers then. Without it, jstack shows what the threads are doing.";
 const HEAP_LIMIT: f64 = 0.9;
 const FILES_LIMIT: f64 = 0.8;
 const THREADS_LIMIT: f64 = 0.9;
@@ -44,7 +45,11 @@ pub async fn run(actuator: &Actuator) -> Result<String, String> {
     if let Err(error) = &health
         && !error.to_string().contains("returned 404")
     {
-        return Err(format!("{error:#}"));
+        let error = format!("{error:#}");
+        if error.contains("did not answer within") {
+            return Err(format!("{error}\n{NO_ANSWER}"));
+        }
+        return Err(error);
     }
     // Before the other checks, because their parallel requests occupy threads too.
     let request_threads = request_threads(actuator).await;
@@ -504,6 +509,20 @@ mod tests {
              - async tasks: 250 tasks wait in mailExecutor while all of its 8 threads are busy\n\
              - garbage collection: 42 % of the CPU time goes into garbage collection"
         ));
+    }
+
+    #[tokio::test]
+    async fn explains_why_a_running_application_may_not_answer() {
+        let server = MockServer::start().await;
+        Mock::given(path("/actuator/health"))
+            .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(5)))
+            .mount(&server)
+            .await;
+        let url = format!("{}/actuator", server.uri());
+        let actuator = Actuator::new(&url, Auth::None)
+            .unwrap()
+            .with_timeout(Duration::from_millis(100));
+        assert!(run(&actuator).await.unwrap_err().ends_with(NO_ANSWER));
     }
 
     #[test]

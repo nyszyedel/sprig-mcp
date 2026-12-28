@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.0
 
 - `circuit_breakers` tool for Resilience4j: which circuit breaker rejects calls, since when and because of which error. `diagnose` reports open ones, also if `health` says UP
 - GitHub Action that diagnoses an application after a deployment

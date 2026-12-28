@@ -90,7 +90,7 @@ fn line(name: &str, breaker: &Value, events: &Value) -> String {
     let calls = count("bufferedCalls");
     if calls > 0 {
         line.push_str(&format!(
-            "; {} of the last {calls} calls failed",
+            "; {} of {calls} recent calls failed",
             count("failedCalls")
         ));
         if count("slowCalls") > 0 {
@@ -176,7 +176,7 @@ mod tests {
     }
 
     const OPEN: &str = "payments: OPEN, rejects every call without trying, since 2026-12-29T00:20:05.844695+01:00; \
-        5 of the last 5 calls failed (opens at 50.0%), 2 rejected; \
+        5 of 5 recent calls failed (opens at 50.0%), 2 rejected; \
         last error java.net.ConnectException: Connection refused";
 
     #[test]
@@ -196,7 +196,7 @@ mod tests {
         assert_eq!(
             problems(&breakers(), &Value::Null),
             [
-                "payments: OPEN, rejects every call without trying; 5 of the last 5 calls failed (opens at 50.0%), 2 rejected"
+                "payments: OPEN, rejects every call without trying; 5 of 5 recent calls failed (opens at 50.0%), 2 rejected"
             ]
         );
     }
@@ -218,7 +218,7 @@ mod tests {
         slow["slowCallRateThreshold"] = json!("60.0%");
         assert_eq!(
             line("stock", &slow, &Value::Null),
-            "stock: CLOSED; 1 of the last 10 calls failed, 4 were slow (opens at 50.0% failed or 60.0% slow)"
+            "stock: CLOSED; 1 of 10 recent calls failed, 4 were slow (opens at 50.0% failed or 60.0% slow)"
         );
     }
 

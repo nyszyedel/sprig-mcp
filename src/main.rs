@@ -11,6 +11,7 @@ mod dependencies;
 mod diagnosis;
 mod duration;
 mod exceptions;
+mod gateway;
 mod health;
 mod heap;
 mod hprof;

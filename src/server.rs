@@ -19,9 +19,9 @@ use serde_json::Value;
 
 use crate::{
     actuator::Actuator, auditevents, beans, caches, conditions, config, configprops, dependencies,
-    diagnosis, exceptions, health, heap, httpexchanges, info, logfile, loggers, mappings, metrics,
-    migrations, osv, osv::Osv, profile, quartz, request, scheduledtasks, security, startup,
-    threaddump, traffic,
+    diagnosis, exceptions, gateway, health, heap, httpexchanges, info, logfile, loggers, mappings,
+    metrics, migrations, osv, osv::Osv, profile, quartz, request, scheduledtasks, security,
+    startup, threaddump, traffic,
 };
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -140,6 +140,16 @@ pub struct ScheduledTasksRequest {
 pub struct QuartzJobsRequest {
     /// Part of the job's name, group or class, e.g. "report". Without it, all jobs are listed.
     query: Option<String>,
+    /// Name of the application to inspect. Only needed when several are configured, see the server instructions.
+    app: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct GatewayRoutesRequest {
+    /// Path of a request, e.g. "/api/orders/7", to see which route takes it. Without it, all routes are listed.
+    path: Option<String>,
+    /// HTTP method of the request, GET by default.
+    method: Option<String>,
     /// Name of the application to inspect. Only needed when several are configured, see the server instructions.
     app: Option<String>,
 }
@@ -631,6 +641,22 @@ impl Sprig {
         quartz::jobs(
             self.actuator(request.app.as_deref())?,
             request.query.as_deref(),
+        )
+        .await
+    }
+
+    #[tool(
+        description = "Routes of a Spring Cloud Gateway in the order it tries them, with predicates, filters and target, and routes that are never used because an earlier one takes their requests. With a path it tells which route takes the request and which address it goes to. Needs Spring Cloud Gateway in the application."
+    )]
+    async fn gateway_routes(
+        &self,
+        Parameters(request): Parameters<GatewayRoutesRequest>,
+    ) -> Result<String, String> {
+        let method = request.method.unwrap_or_else(|| "GET".to_owned());
+        gateway::describe(
+            self.actuator(request.app.as_deref())?,
+            &method.to_uppercase(),
+            request.path.as_deref(),
         )
         .await
     }

@@ -2,7 +2,7 @@ use std::cmp::Ordering;
 
 use serde_json::Value;
 
-use crate::{actuator::Actuator, exceptions, mappings, security};
+use crate::{actuator::Actuator, exceptions, gateway, mappings, security};
 
 pub struct Request<'a> {
     pub method: &'a str,
@@ -30,7 +30,13 @@ pub async fn explain(actuator: &Actuator, request: &Request<'_>) -> Result<Strin
     );
     let mappings = mappings.map_err(|error| format!("{error:#}"))?;
     let handlers = Handlers::of(&mappings, request.method, path);
-    let mut lines = vec![handlers.describe(request.method, path)];
+    let gateway = if handlers.finds_controller() {
+        None
+    } else {
+        gateway::explain(actuator, request.method, path).await
+    };
+    let is_gateway = gateway.is_some();
+    let mut lines = vec![gateway.unwrap_or_else(|| handlers.describe(request.method, path))];
     lines.push(match &simulation {
         Ok(result) => format!(
             "Security: {}{}",
@@ -50,7 +56,7 @@ pub async fn explain(actuator: &Actuator, request: &Request<'_>) -> Result<Strin
     {
         lines.push(line);
     }
-    if let Some(pattern) = handlers.pattern() {
+    if !is_gateway && let Some(pattern) = handlers.pattern() {
         lines.push(history(actuator, request.method, pattern).await);
     }
     if let Some(method) = handlers.method()
@@ -113,6 +119,12 @@ impl<'a> Handlers<'a> {
             ),
             None => format!("Handler: none for {method} {path}, so the answer is 404"),
         }
+    }
+
+    fn finds_controller(&self) -> bool {
+        self.matching
+            .as_ref()
+            .is_some_and(|route| !route.is_static())
     }
 
     fn pattern(&self) -> Option<&'a str> {
@@ -222,7 +234,7 @@ fn segments(path: &str) -> Vec<&str> {
 }
 
 /// Whether a Spring path pattern like /orders/{id} or /files/** matches the path.
-fn matches(pattern: &str, path: &str) -> bool {
+pub fn matches(pattern: &str, path: &str) -> bool {
     fn all(pattern: &[&str], path: &[&str]) -> bool {
         match pattern.split_first() {
             None => path.is_empty(),

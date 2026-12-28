@@ -4,7 +4,7 @@ use anyhow::bail;
 use serde_json::Value;
 
 use crate::{
-    actuator::Actuator, certificates, config, exceptions, health, httpexchanges, metrics,
+    actuator::Actuator, certificates, config, exceptions, gateway, health, httpexchanges, metrics,
     migrations, scheduledtasks, security, server::App, threaddump,
 };
 
@@ -67,6 +67,7 @@ pub async fn run(actuator: &Actuator) -> Result<String, String> {
         files,
         certificates,
         settings,
+        routes,
         log,
     ) = tokio::join!(
         threads(actuator),
@@ -82,6 +83,7 @@ pub async fn run(actuator: &Actuator) -> Result<String, String> {
         open_files(actuator),
         certificates::problems(actuator),
         settings(actuator),
+        gateway::fetch(actuator),
         logged_errors(actuator),
     );
     let check = |name, result: anyhow::Result<Value>, problems: fn(&Value) -> Vec<String>| Check {
@@ -90,7 +92,7 @@ pub async fn run(actuator: &Actuator) -> Result<String, String> {
             .map(|value| problems(&value))
             .map_err(|error| format!("{error:#}")),
     };
-    Ok(report(&[
+    let mut checks = vec![
         check("health", health, health::problems),
         Check {
             name: "threads",
@@ -145,7 +147,15 @@ pub async fn run(actuator: &Actuator) -> Result<String, String> {
             name: "logged errors",
             result: log,
         },
-    ]))
+    ];
+    // Few applications are gateways, so the others do not hear that it is missing.
+    if let Ok(routes) = routes {
+        checks.push(Check {
+            name: "gateway routes",
+            result: Ok(gateway::problems(&routes)),
+        });
+    }
+    Ok(report(&checks))
 }
 
 fn report(checks: &[Check]) -> String {

@@ -4,6 +4,8 @@ use anyhow::{Context, Result, anyhow, bail};
 use reqwest::{Certificate, RequestBuilder, Response, StatusCode, Url, header, redirect::Policy};
 use serde_json::Value;
 
+use crate::prometheus;
+
 #[derive(Clone)]
 pub enum Auth {
     None,
@@ -90,11 +92,40 @@ impl Actuator {
         let url = self.url(endpoint, path, query)?;
         let response = self
             .send(self.http.get(url.clone()), &url, endpoint, self.timeout)
-            .await?;
+            .await;
+        let response = match response {
+            Err(error) if endpoint == "metrics" && error.to_string().contains("returned 404") => {
+                return self
+                    .prometheus(path.first(), query)
+                    .await
+                    .unwrap_or(Err(error));
+            }
+            response => response?,
+        };
         response
             .json()
             .await
             .with_context(|| format!("{url} did not return JSON"))
+    }
+
+    /// Reads a metric from the endpoint for Prometheus, or nothing if that is not exposed either.
+    async fn prometheus(
+        &self,
+        name: Option<&&str>,
+        tags: &[(&str, &str)],
+    ) -> Option<Result<Value>> {
+        let url = self.url("prometheus", &[], &[]).ok()?;
+        let request = self.http.get(url.clone());
+        let response = self
+            .send(request, &url, "prometheus", self.timeout)
+            .await
+            .ok()?;
+        let text = response.text().await.ok()?;
+        Some(match name {
+            None => Ok(prometheus::names(&text)),
+            Some(name) => prometheus::metric(&text, name, tags)
+                .ok_or_else(|| anyhow!("The application has no metric '{name}' with these tags.")),
+        })
     }
 
     /// A response to read in chunks, for endpoints that need longer than the usual timeout.
@@ -519,5 +550,34 @@ mod tests {
                 .to_string()
                 .ends_with("Is it the base URL of the Actuator endpoints?")
         );
+    }
+
+    #[tokio::test]
+    async fn reads_metrics_from_prometheus_if_only_that_is_exposed() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/actuator/prometheus"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_string("# TYPE jvm_gc_overhead gauge\njvm_gc_overhead 0.25\n"),
+            )
+            .mount(&server)
+            .await;
+        let actuator = Actuator::new(&format!("{}/actuator", server.uri()), Auth::None).unwrap();
+        assert_eq!(
+            actuator.get("metrics").await.unwrap(),
+            json!({ "names": ["jvm.gc.overhead"] })
+        );
+        let metric = actuator
+            .get_with("metrics", &["jvm.gc.overhead"], &[])
+            .await;
+        assert_eq!(metric.unwrap()["measurements"][0]["value"], 0.25);
+        let missing = actuator.get_with("metrics", &["jvm.gc"], &[]).await;
+        assert_eq!(
+            missing.unwrap_err().to_string(),
+            "The application has no metric 'jvm.gc' with these tags."
+        );
+        let other = actuator.get("beans").await.unwrap_err().to_string();
+        assert!(other.contains("Is the 'beans' endpoint exposed"));
     }
 }

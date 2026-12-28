@@ -26,6 +26,7 @@ mod metrics;
 mod migrations;
 mod osv;
 mod profile;
+mod prometheus;
 mod prompts;
 mod quartz;
 mod request;

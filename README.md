@@ -21,7 +21,7 @@ A single binary, no JVM or Node.js needed.
 | `config` | `/env` | Which value does a property have, where does it come from and what does it override? What is the default if nothing sets it? |
 | `compare_config` | `/env` | Which properties differ between two applications, e.g. staging and production? Only with several `--app` |
 | `conditions` | `/conditions` | Why is an auto-configuration or bean method active or not? |
-| `metrics` | `/metrics` | Which metrics exist, what are their current values and how fast do they change? |
+| `metrics` | `/metrics` or `/prometheus` | Which metrics exist, what are their current values and how fast do they change? |
 | `slow_endpoints` | `/metrics` | Which endpoints are slow, take most of the time or fail? With `outgoing`, which other service is slow? |
 | `loggers` | `/loggers` | Which log level does a logger have and is it configured or inherited? |
 | `scheduled_tasks` | `/scheduledtasks` | When does a scheduled job run and did its last run fail? |
@@ -227,6 +227,8 @@ The application needs the endpoints exposed, for example in `application.propert
 ```properties
 management.endpoints.web.exposure.include=health,info,mappings,beans,env,configprops,conditions,metrics,loggers,scheduledtasks,quartz,gateway,circuitbreakers,circuitbreakerevents,caches,threaddump,startup,sbom,httpexchanges,auditevents,logfile,flyway,liquibase,securityfilterchains
 ```
+
+If your application only exposes `prometheus` in production, `metrics`, `slow_endpoints` and `diagnose` read the metrics from there.
 
 Tomcat reports its busy threads only with this property, `diagnose` uses it to tell that an application is overloaded:
 

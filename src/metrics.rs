@@ -114,7 +114,7 @@ pub fn tag_values(metric: &Value, name: &str) -> Vec<String> {
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|tag| tag["tag"] == name)
+        .filter(|tag| tag["tag"] == name || tag["tag"] == name.replace('.', "_"))
         .flat_map(|tag| tag["values"].as_array().into_iter().flatten())
         .filter_map(|value| value.as_str().map(str::to_owned))
         .collect()

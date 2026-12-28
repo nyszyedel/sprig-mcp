@@ -18,51 +18,38 @@ const SENSITIVE: [&str; 10] = [
     "threaddump",
 ];
 
+/// The field of the report, its title and the text for each entry.
+type Finding = (&'static str, &'static str, fn(&Value) -> String);
+
 pub fn summarize(report: &Value) -> String {
     let mut sections = vec![chains(&report["chains"])];
-    let shadowed = items(&report["shadowed"]);
-    if !shadowed.is_empty() {
-        sections.push(format!(
-            "Shadowed chains:\n{}",
-            shadowed
-                .iter()
-                .map(|entry| format!("  {}", shadowed_chain(entry)))
-                .collect::<Vec<_>>()
-                .join("\n")
-        ));
-    }
-    let rules = items(&report["shadowedRules"]);
-    if !rules.is_empty() {
-        sections.push(format!(
-            "Rules that never apply:\n{}",
-            rules
-                .iter()
-                .map(|entry| format!("  {}", shadowed_rule(entry)))
-                .collect::<Vec<_>>()
-                .join("\n")
-        ));
-    }
-    let sessions = items(&report["missingCsrfProtection"]);
-    if !sessions.is_empty() {
-        sections.push(format!(
-            "Sessions without CSRF protection:\n{}",
-            sessions
-                .iter()
-                .map(|entry| format!("  {}", unprotected_session(entry)))
-                .collect::<Vec<_>>()
-                .join("\n")
-        ));
-    }
-    let shared = items(&report["unsafeCors"]);
-    if !shared.is_empty() {
-        sections.push(format!(
-            "Sessions shared with every website:\n{}",
-            shared
-                .iter()
-                .map(|entry| format!("  {}", unsafe_cors(entry)))
-                .collect::<Vec<_>>()
-                .join("\n")
-        ));
+    let findings: [Finding; 5] = [
+        ("shadowed", "Shadowed chains", shadowed_chain),
+        ("shadowedRules", "Rules that never apply", shadowed_rule),
+        (
+            "missingCsrfProtection",
+            "Sessions without CSRF protection",
+            unprotected_session,
+        ),
+        (
+            "unsafeCors",
+            "Sessions shared with every website",
+            unsafe_cors,
+        ),
+        (
+            "weakPasswordEncoders",
+            "Weak password encoders",
+            weak_encoder,
+        ),
+    ];
+    for (key, title, describe) in findings {
+        let lines: Vec<String> = items(&report[key])
+            .iter()
+            .map(|entry| format!("  {}", describe(entry)))
+            .collect();
+        if !lines.is_empty() {
+            sections.push(format!("{title}:\n{}", lines.join("\n")));
+        }
     }
     if let Some(hidden) = hidden_errors(report) {
         sections.push(format!("Hidden errors:\n  {hidden}"));
@@ -356,6 +343,16 @@ fn hidden_errors(report: &Value) -> Option<String> {
     ))
 }
 
+/// Reported by spring-security-inspector 1.0 and later.
+fn weak_encoder(entry: &Value) -> String {
+    format!(
+        "PasswordEncoder {} does not protect new passwords, {} {}. Fix: PasswordEncoderFactories.createDelegatingPasswordEncoder()",
+        text(&entry["beanName"]),
+        text(&entry["encoder"]),
+        text(&entry["reason"])
+    )
+}
+
 fn chain_of(entry: &Value) -> String {
     entry["chain"]
         .as_str()
@@ -459,6 +456,11 @@ pub fn problems(report: &Value) -> Vec<String> {
                 .map(unprotected_session),
         )
         .chain(items(&report["unsafeCors"]).iter().map(unsafe_cors))
+        .chain(
+            items(&report["weakPasswordEncoders"])
+                .iter()
+                .map(weak_encoder),
+        )
         .chain(hidden_errors(report))
         .chain(ignored)
         .chain(exposed)
@@ -638,6 +640,16 @@ mod tests {
         assert!(problems[0].starts_with("webChain accepts the session of a logged-in user and CORS allows every origin together with credentials, e.g. for GET /account"));
         assert!(problems[1].starts_with("chain #2 accepts"));
         assert!(summarize(&report).contains("Sessions shared with every website:\n  webChain"));
+    }
+
+    #[test]
+    fn finds_weak_password_encoders() {
+        let report = json!({ "chains": [], "weakPasswordEncoders": [
+            { "beanName": "encoder", "encoder": "NoOpPasswordEncoder", "reason": "stores them as plain text" }
+        ] });
+        let expected = "PasswordEncoder encoder does not protect new passwords, NoOpPasswordEncoder stores them as plain text. Fix: PasswordEncoderFactories.createDelegatingPasswordEncoder()";
+        assert_eq!(problems(&report), [expected]);
+        assert!(summarize(&report).ends_with(&format!("Weak password encoders:\n  {expected}")));
     }
 
     #[test]

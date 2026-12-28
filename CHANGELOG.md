@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `diagnose` reports certificates of SSL bundles that have expired or will within two weeks
+- `health` and `info` show certificates in a readable form
+- `security` and `diagnose` report password encoders that do not protect passwords, needs spring-security-inspector 1.0
+
 ## 0.7.0
 
 - `audit_events` tool for failed logins and denied access

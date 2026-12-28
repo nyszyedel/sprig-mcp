@@ -128,6 +128,15 @@ sprig-mcp --diagnose --url https://staging.example.com/actuator
 
 Right after a deployment add `--wait 120` to give the application up to two minutes to start.
 
+In GitHub Actions, from version 0.8.0 on:
+
+```yaml
+- uses: nyszyedel/sprig-mcp@v0.8.0
+  with:
+    url: https://staging.example.com/actuator
+    token: ${{ secrets.ACTUATOR_TOKEN }}
+```
+
 Or add it to any other MCP client, for example Cursor's `mcp.json`:
 
 ```json

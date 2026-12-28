@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `circuit_breakers` tool for Resilience4j: which circuit breaker rejects calls, since when and because of which error. `diagnose` reports open ones, also if `health` says UP
+- GitHub Action that diagnoses an application after a deployment
 - `--wait` gives an application time to start before `--diagnose` checks it
 - `gateway_routes` tool for Spring Cloud Gateway: which route takes a request, where it goes and which routes are never used
 - `explain_request` names the route of a Spring Cloud Gateway instead of a 404, `diagnose` reports routes that are never used

@@ -48,3 +48,15 @@ jobs:
             -H 'Accept: application/json, text/event-stream' \
             -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}' \
             | grep -q '"name":"sprig-mcp"'
+
+  action:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Serve a healthy application
+        run: python3 -m http.server 8080 --directory demo &
+      - uses: ./
+        with:
+          url: http://localhost:8080/actuator
+          # The option needs a version after 0.7.0.
+          wait: 0

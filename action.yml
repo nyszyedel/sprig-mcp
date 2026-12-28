@@ -1,0 +1,36 @@
+name: Diagnose Spring Boot
+description: Fails if a running Spring Boot application has a problem, like a failing component, a deadlock, an open circuit breaker or requests that end in an error
+author: Aleksandar Nikolic
+branding:
+  icon: activity
+  color: green
+
+inputs:
+  url:
+    description: Base URL of the Actuator endpoints, e.g. https://staging.example.com/actuator
+    required: true
+  wait:
+    description: Seconds to wait until the application is up
+    default: "60"
+  token:
+    description: Bearer token for the Actuator endpoints
+  username:
+    description: User name for the Actuator endpoints
+  password:
+    description: Password for the Actuator endpoints
+  version:
+    description: Version of sprig-mcp, e.g. 0.8.0
+    default: latest
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        URL: ${{ inputs.url }}
+        WAIT: ${{ inputs.wait }}
+        SPRIG_TOKEN: ${{ inputs.token }}
+        SPRIG_USERNAME: ${{ inputs.username }}
+        SPRIG_PASSWORD: ${{ inputs.password }}
+      run: bash "$GITHUB_ACTION_PATH/diagnose.sh"

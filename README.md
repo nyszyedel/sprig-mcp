@@ -13,7 +13,7 @@ A single binary, no JVM or Node.js needed.
 
 | Tool | Actuator endpoint | What it answers |
 |---|---|---|
-| `diagnose` | several | What is wrong with the application? Failing components, requests and jobs, deadlocks, a full heap, overloaded thread pools, logged errors |
+| `diagnose` | several | What is wrong with the application? Failing components, requests and jobs, deadlocks, a full heap, overloaded thread pools, expired certificates, logged errors |
 | `health` | `/health` | Is the application up, which component is down? |
 | `info` | `/info` | Which version and commit of the application runs, on which Java? |
 | `mappings` | `/mappings` | Which HTTP endpoints exist and which controller method handles them? |

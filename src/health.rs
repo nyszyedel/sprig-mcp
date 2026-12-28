@@ -1,5 +1,7 @@
 use serde_json::Value;
 
+use crate::certificates;
+
 pub fn summarize(health: &Value) -> String {
     let mut lines = vec![format!("Application: {}", status(health))];
     components("", health, &mut lines);
@@ -26,6 +28,9 @@ fn status(health: &Value) -> &str {
 }
 
 fn details(component: &Value) -> String {
+    if let Some(certificates) = certificates::health_details(&component["details"]) {
+        return format!(" ({certificates})");
+    }
     let details: Vec<String> = component["details"]
         .as_object()
         .into_iter()

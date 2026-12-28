@@ -4,8 +4,8 @@ use anyhow::bail;
 use serde_json::Value;
 
 use crate::{
-    actuator::Actuator, exceptions, health, httpexchanges, metrics, migrations, scheduledtasks,
-    security, server::App, threaddump,
+    actuator::Actuator, certificates, exceptions, health, httpexchanges, metrics, migrations,
+    scheduledtasks, security, server::App, threaddump,
 };
 
 const HEALTHY: &str = "No problems found.";
@@ -65,6 +65,7 @@ pub async fn run(actuator: &Actuator) -> Result<String, String> {
         executors,
         connections,
         files,
+        certificates,
         log,
     ) = tokio::join!(
         threads(actuator),
@@ -78,6 +79,7 @@ pub async fn run(actuator: &Actuator) -> Result<String, String> {
         executors(actuator),
         connections(actuator),
         open_files(actuator),
+        certificates::problems(actuator),
         logged_errors(actuator),
     );
     let check = |name, result: anyhow::Result<Value>, problems: fn(&Value) -> Vec<String>| Check {
@@ -128,6 +130,10 @@ pub async fn run(actuator: &Actuator) -> Result<String, String> {
         Check {
             name: "open files",
             result: files,
+        },
+        Check {
+            name: "certificates",
+            result: certificates,
         },
         Check {
             name: "logged errors",
@@ -395,7 +401,7 @@ mod tests {
              - database connections: 2 times no database connection was free in time since the start, the pool is too small or connections are held too long\n\
              - open files: 900 of 1024 possible files and sockets are open, look for ones that are not closed\n\
              Checked: health, heap, database connections, open files.\n\
-             Not checked, the application does not have or expose it: threads, request threads, async tasks, recent requests, all requests, scheduled tasks, Flyway migrations, Spring Security, garbage collection, logged errors."
+             Not checked, the application does not have or expose it: threads, request threads, async tasks, recent requests, all requests, scheduled tasks, Flyway migrations, Spring Security, garbage collection, certificates, logged errors."
         );
     }
 

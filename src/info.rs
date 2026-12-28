@@ -1,5 +1,7 @@
 use serde_json::Value;
 
+use crate::certificates;
+
 pub fn summarize(info: &Value) -> String {
     let mut lines = Vec::new();
     flatten(String::new(), info, &mut lines);
@@ -10,6 +12,12 @@ pub fn summarize(info: &Value) -> String {
 }
 
 fn flatten(path: String, value: &Value, lines: &mut Vec<String>) {
+    if path == "ssl"
+        && let Some(certificates) = certificates::info_lines(value)
+    {
+        lines.extend(certificates);
+        return;
+    }
     match value {
         Value::Object(fields) => {
             for (key, value) in fields {

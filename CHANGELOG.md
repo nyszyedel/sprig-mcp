@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `circuit_breakers` tool for Resilience4j: which circuit breaker rejects calls, since when and because of which error. `diagnose` reports open ones, also if `health` says UP
 - `gateway_routes` tool for Spring Cloud Gateway: which route takes a request, where it goes and which routes are never used
 - `explain_request` names the route of a Spring Cloud Gateway instead of a 404, `diagnose` reports routes that are never used
 - `diagnose` reports certificates of SSL bundles that have expired or will within two weeks

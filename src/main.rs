@@ -1,6 +1,7 @@
 mod actuator;
 mod auditevents;
 mod beans;
+mod breakers;
 mod caches;
 mod certificates;
 mod check;

@@ -18,10 +18,10 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::{
-    actuator::Actuator, auditevents, beans, caches, conditions, config, configprops, dependencies,
-    diagnosis, exceptions, gateway, health, heap, httpexchanges, info, logfile, loggers, mappings,
-    metrics, migrations, osv, osv::Osv, profile, quartz, request, scheduledtasks, security,
-    startup, threaddump, traffic,
+    actuator::Actuator, auditevents, beans, breakers, caches, conditions, config, configprops,
+    dependencies, diagnosis, exceptions, gateway, health, heap, httpexchanges, info, logfile,
+    loggers, mappings, metrics, migrations, osv, osv::Osv, profile, quartz, request,
+    scheduledtasks, security, startup, threaddump, traffic,
 };
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -150,6 +150,14 @@ pub struct GatewayRoutesRequest {
     path: Option<String>,
     /// HTTP method of the request, GET by default.
     method: Option<String>,
+    /// Name of the application to inspect. Only needed when several are configured, see the server instructions.
+    app: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct CircuitBreakersRequest {
+    /// Part of the name, e.g. "payment". Without it, all circuit breakers are listed.
+    query: Option<String>,
     /// Name of the application to inspect. Only needed when several are configured, see the server instructions.
     app: Option<String>,
 }
@@ -657,6 +665,20 @@ impl Sprig {
             self.actuator(request.app.as_deref())?,
             &method.to_uppercase(),
             request.path.as_deref(),
+        )
+        .await
+    }
+
+    #[tool(
+        description = "Circuit breakers of Resilience4j: which ones are open and reject every call, since when, how many of the last calls failed and the last error. Use it when calls to another service fail at once with CallNotPermittedException, or a fallback answers all the time. The health endpoint may still say UP. Needs Resilience4j in the application."
+    )]
+    async fn circuit_breakers(
+        &self,
+        Parameters(request): Parameters<CircuitBreakersRequest>,
+    ) -> Result<String, String> {
+        breakers::describe(
+            self.actuator(request.app.as_deref())?,
+            request.query.as_deref(),
         )
         .await
     }

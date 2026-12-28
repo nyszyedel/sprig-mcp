@@ -4,8 +4,8 @@ use anyhow::bail;
 use serde_json::Value;
 
 use crate::{
-    actuator::Actuator, certificates, config, exceptions, gateway, health, httpexchanges, metrics,
-    migrations, scheduledtasks, security, server::App, threaddump,
+    actuator::Actuator, breakers, certificates, config, exceptions, gateway, health, httpexchanges,
+    metrics, migrations, scheduledtasks, security, server::App, threaddump,
 };
 
 const HEALTHY: &str = "No problems found.";
@@ -68,6 +68,7 @@ pub async fn run(actuator: &Actuator) -> Result<String, String> {
         certificates,
         settings,
         routes,
+        circuit_breakers,
         log,
     ) = tokio::join!(
         threads(actuator),
@@ -84,6 +85,7 @@ pub async fn run(actuator: &Actuator) -> Result<String, String> {
         certificates::problems(actuator),
         settings(actuator),
         gateway::fetch(actuator),
+        breakers::fetch(actuator),
         logged_errors(actuator),
     );
     let check = |name, result: anyhow::Result<Value>, problems: fn(&Value) -> Vec<String>| Check {
@@ -148,11 +150,18 @@ pub async fn run(actuator: &Actuator) -> Result<String, String> {
             result: log,
         },
     ];
-    // Few applications are gateways, so the others do not hear that it is missing.
+    // Few applications have these, so the others do not hear that they are missing.
     if let Ok(routes) = routes {
         checks.push(Check {
             name: "gateway routes",
             result: Ok(gateway::problems(&routes)),
+        });
+    }
+    if let Ok(circuit_breakers) = circuit_breakers {
+        let events = breakers::events(actuator).await;
+        checks.push(Check {
+            name: "circuit breakers",
+            result: Ok(breakers::problems(&circuit_breakers, &events)),
         });
     }
     Ok(report(&checks))

@@ -40,6 +40,7 @@ A single binary, no JVM or Node.js needed.
 | `profile` | `/threaddump` | Which methods use the CPU or wait right now? Samples for some seconds, without an agent in the application |
 | `heap_histogram` | `/heapdump` | Which classes fill the memory, and which grew since the last call? Only with `--allow-heap-dump` |
 | `gateway_routes` | `/gateway/routes` | Which route of a Spring Cloud Gateway takes a request and where does it go? Which routes are never used? |
+| `circuit_breakers` | `/circuitbreakers`, `/circuitbreakerevents` | Which circuit breaker of Resilience4j rejects calls, since when and because of which error? |
 | `caches` | `/caches`, `/metrics` | Which caches exist, which cache manager and store do they use, and how often does a read find a value? |
 | `security` | `/securityfilterchains` | Which filter chains and authorization rules exist, which chains are never reached, which method security annotations are not checked, which endpoints are open? |
 | `simulate_request` | `/securityfilterchains/{path}` | Which chain handles a request and is it granted for these roles? With an origin: does CORS block it, and why? |
@@ -47,7 +48,7 @@ A single binary, no JVM or Node.js needed.
 | `set_log_level` | `POST /loggers/{name}` | Turn on DEBUG for a logger while investigating, only with `--allow-writes` |
 | `evict_cache` | `DELETE /caches/{name}` | Clear a cache to rule out stale entries, only with `--allow-writes` |
 
-`security` and `simulate_request` need [spring-security-inspector](https://github.com/nyszyedel/spring-security-inspector) in the application, `explain_request` shows more with it. `http_exchanges` needs an `HttpExchangeRepository` bean, e.g. `InMemoryHttpExchangeRepository`, otherwise Spring Boot does not record requests. `audit_events` needs an `AuditEventRepository` bean the same way, e.g. `InMemoryAuditEventRepository`. `startup` needs a `BufferingApplicationStartup` on the `SpringApplication`. `gateway_routes` needs Spring Cloud Gateway with `management.endpoint.gateway.access=read-only`. `dependencies` needs an SBOM, which Spring Boot packages when the build applies the CycloneDX plugin. `logfile` and `exceptions` need `logging.file.name` or `logging.file.path`, and pass log lines to the agent as they are, so check that the log contains no secrets.
+`security` and `simulate_request` need [spring-security-inspector](https://github.com/nyszyedel/spring-security-inspector) in the application, `explain_request` shows more with it. `http_exchanges` needs an `HttpExchangeRepository` bean, e.g. `InMemoryHttpExchangeRepository`, otherwise Spring Boot does not record requests. `audit_events` needs an `AuditEventRepository` bean the same way, e.g. `InMemoryAuditEventRepository`. `startup` needs a `BufferingApplicationStartup` on the `SpringApplication`. `circuit_breakers` needs `resilience4j-spring-boot3` or `resilience4j-spring-boot4`. `gateway_routes` needs Spring Cloud Gateway with `management.endpoint.gateway.access=read-only`. `dependencies` needs an SBOM, which Spring Boot packages when the build applies the CycloneDX plugin. `logfile` and `exceptions` need `logging.file.name` or `logging.file.path`, and pass log lines to the agent as they are, so check that the log contains no secrets.
 
 ## Prompts
 
@@ -213,7 +214,7 @@ services:
 The application needs the endpoints exposed, for example in `application.properties`:
 
 ```properties
-management.endpoints.web.exposure.include=health,info,mappings,beans,env,configprops,conditions,metrics,loggers,scheduledtasks,quartz,gateway,caches,threaddump,startup,sbom,httpexchanges,auditevents,logfile,flyway,liquibase,securityfilterchains
+management.endpoints.web.exposure.include=health,info,mappings,beans,env,configprops,conditions,metrics,loggers,scheduledtasks,quartz,gateway,circuitbreakers,circuitbreakerevents,caches,threaddump,startup,sbom,httpexchanges,auditevents,logfile,flyway,liquibase,securityfilterchains
 ```
 
 Tomcat reports its busy threads only with this property, `diagnose` uses it to tell that an application is overloaded:

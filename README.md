@@ -255,6 +255,8 @@ Property values are masked by default. To let the agent see them:
 management.endpoint.env.show-values=always
 ```
 
+`diagnose` needs them as well to find dangerous settings, for example `spring.jpa.hibernate.ddl-auto=create` with a real database.
+
 ## Troubleshooting
 
 | Error | Cause |

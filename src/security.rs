@@ -23,7 +23,7 @@ type Finding = (&'static str, &'static str, fn(&Value) -> String);
 
 pub fn summarize(report: &Value) -> String {
     let mut sections = vec![chains(&report["chains"])];
-    let findings: [Finding; 7] = [
+    let findings: [Finding; 8] = [
         ("shadowed", "Shadowed chains", shadowed_chain),
         ("shadowedRules", "Rules that never apply", shadowed_rule),
         (
@@ -50,6 +50,11 @@ pub fn summarize(report: &Value) -> String {
             "mixedRolePrefixes",
             "Roles with and without the prefix ROLE_",
             mixed_role,
+        ),
+        (
+            "repeatedFilters",
+            "Filters that run too often",
+            repeated_filter,
         ),
     ];
     for (key, title, describe) in findings {
@@ -380,6 +385,30 @@ fn mixed_role(entry: &Value) -> String {
     )
 }
 
+/// Spring runs filter beans for every request, not only in the chain they are added to.
+fn repeated_filter(entry: &Value) -> String {
+    let chains = |key: &str| {
+        let names: Vec<&str> = items(&entry[key]).iter().map(text).collect();
+        names.join(", ")
+    };
+    let own = chains("chains");
+    let mut effects = Vec::new();
+    if entry["twice"] == true {
+        effects.push(format!("twice for the requests of chain {own}"));
+    }
+    if !items(&entry["otherChains"]).is_empty() {
+        effects.push(format!(
+            "for the requests of chain {}",
+            chains("otherChains")
+        ));
+    }
+    format!(
+        "Filter {} is part of chain {own}, but as a bean it also runs {}. Fix: create it where the chain is built, or add a FilterRegistrationBean with setEnabled(false)",
+        text(&entry["beanName"]),
+        effects.join(" and ")
+    )
+}
+
 fn weak_encoder(entry: &Value) -> String {
     format!(
         "PasswordEncoder {} does not protect new passwords, {} {}. Fix: PasswordEncoderFactories.createDelegatingPasswordEncoder()",
@@ -503,6 +532,11 @@ pub fn problems(report: &Value) -> Vec<String> {
                 .map(weak_encoder),
         )
         .chain(items(&report["mixedRolePrefixes"]).iter().map(mixed_role))
+        .chain(
+            items(&report["repeatedFilters"])
+                .iter()
+                .map(repeated_filter),
+        )
         .chain(hidden_errors(report))
         .chain(ignored)
         .chain(exposed)
@@ -811,5 +845,18 @@ mod tests {
         );
         assert_eq!(cors(&blocked, ""), "");
         assert!(cors(&json!({}), "https://shop.example.com").contains("not checked"));
+    }
+
+    #[test]
+    fn finds_filters_that_run_too_often() {
+        let report = json!({ "chains": [], "repeatedFilters": [
+            { "beanName": "tokenFilter", "chains": ["'api'"], "otherChains": ["'web'"], "twice": false },
+            { "beanName": "logFilter", "chains": ["'api'", "'web'"], "otherChains": [], "twice": true }
+        ] });
+        let problems = problems(&report);
+        assert!(problems[0].starts_with(
+            "Filter tokenFilter is part of chain 'api', but as a bean it also runs for the requests of chain 'web'. Fix:"
+        ));
+        assert!(problems[1].contains("also runs twice for the requests of chain 'api', 'web'."));
     }
 }

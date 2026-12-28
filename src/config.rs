@@ -4,6 +4,16 @@ use serde_json::{Map, Value};
 
 const LIMIT: usize = 30;
 const MASK: &str = "******";
+const DDL_AUTO: [&str; 2] = [
+    "spring.jpa.properties.hibernate.hbm2ddl.auto",
+    "spring.jpa.hibernate.ddl-auto",
+];
+const IN_MEMORY: [&str; 3] = ["jdbc:h2:mem:", "jdbc:hsqldb:mem:", "jdbc:derby:memory:"];
+/// Spring Boot 4 has moved the property.
+const INCLUDE_STACKTRACE: [&str; 2] = [
+    "spring.web.error.include-stacktrace",
+    "server.error.include-stacktrace",
+];
 
 struct Source<'a> {
     name: &'a str,
@@ -78,6 +88,62 @@ pub fn summarize(env: &Value, query: &str) -> Option<String> {
         );
     }
     Some(report.join("\n\n"))
+}
+
+/// Settings that are fine on the computer of a developer, but lose or leak data on a server. Fails if the values are masked.
+pub fn problems(env: &Value) -> Result<Vec<String>, String> {
+    let sources = property_sources(env);
+    let mut values = sources
+        .iter()
+        .flat_map(|source| source.properties.values())
+        .map(value)
+        .peekable();
+    if values.peek().is_none() || values.all(|value| value == MASK) {
+        return Err("the values of the env endpoint are masked".to_owned());
+    }
+    // Developer tools set some of them on purpose, and are not part of a packaged application.
+    let sources: Vec<Source> = sources
+        .into_iter()
+        .filter(|source| source.name != "devtools")
+        .collect();
+    let first = |names: &[&'static str]| {
+        names
+            .iter()
+            .find_map(|name| Some((*name, effective(name, &sources)?.to_lowercase())))
+    };
+    let is = |name, expected| first(&[name]).is_some_and(|(_, value)| value == expected);
+    let mut problems = Vec::new();
+
+    if let Some((name, value)) = first(&DDL_AUTO)
+        && ["create", "create-drop"].contains(&value.as_str())
+        && let Some((_, url)) = first(&["spring.datasource.url"])
+        && url.starts_with("jdbc:")
+        && !IN_MEMORY.iter().any(|database| url.starts_with(database))
+    {
+        problems.push(format!(
+            "{name}={value} deletes all tables of the database whenever the application starts, use validate and a migration tool"
+        ));
+    }
+    if is("spring.h2.console.enabled", "true")
+        && is("spring.h2.console.settings.web-allow-others", "true")
+    {
+        problems.push(
+            "spring.h2.console.settings.web-allow-others=true opens the H2 console to other computers, it can run any SQL".to_owned(),
+        );
+    }
+    if let Some((name, value)) = first(&INCLUDE_STACKTRACE)
+        && value == "always"
+    {
+        problems.push(format!(
+            "{name}=always sends the stack trace of every error to the client"
+        ));
+    }
+    if first(&["spring.devtools.remote.secret"]).is_some_and(|(_, value)| !value.is_empty()) {
+        problems.push(
+            "spring.devtools.remote.secret lets everybody who knows the secret replace the code of the application".to_owned(),
+        );
+    }
+    Ok(problems)
 }
 
 /// Properties with a different effective value in two applications. Leaves out what only the JVM or shell defines.
@@ -411,6 +477,65 @@ mod tests {
             "shop.countries[1] = DE (from application.properties)\n  \
              not used, all elements of the list come from systemEnvironment"
         );
+    }
+
+    fn env_with(properties: Value) -> Value {
+        json!({ "propertySources": [{ "name": "application.properties", "properties": properties }] })
+    }
+
+    #[test]
+    fn reports_settings_that_lose_or_leak_data() {
+        let env = env_with(json!({
+            "spring.jpa.hibernate.ddl-auto": { "value": "create-drop" },
+            "spring.datasource.url": { "value": "jdbc:postgresql://db/shop" },
+            "spring.h2.console.enabled": { "value": "true" },
+            "spring.h2.console.settings.web-allow-others": { "value": true },
+            "server.error.include-stacktrace": { "value": "ALWAYS" },
+            "spring.devtools.remote.secret": { "value": "******" }
+        }));
+        let names: Vec<String> = problems(&env)
+            .unwrap()
+            .iter()
+            .map(|problem| problem.split([' ', '=']).next().unwrap().to_owned())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "spring.jpa.hibernate.ddl-auto",
+                "spring.h2.console.settings.web-allow-others",
+                "server.error.include-stacktrace",
+                "spring.devtools.remote.secret"
+            ]
+        );
+    }
+
+    #[test]
+    fn settings_for_development_are_no_problem() {
+        let in_memory = env_with(json!({
+            "spring.jpa.hibernate.ddl-auto": { "value": "create-drop" },
+            "spring.datasource.url": { "value": "jdbc:h2:mem:shop" },
+            "spring.h2.console.enabled": { "value": "true" }
+        }));
+        let devtools = json!({ "propertySources": [
+            { "name": "devtools", "properties": { "spring.web.error.include-stacktrace": { "value": "always" } } }
+        ] });
+        let overridden = json!({ "propertySources": [
+            { "name": "systemEnvironment", "properties": { "SPRING_JPA_HIBERNATE_DDLAUTO": { "value": "validate" } } },
+            { "name": "application.properties", "properties": {
+                "spring.jpa.hibernate.ddl-auto": { "value": "create" },
+                "spring.datasource.url": { "value": "jdbc:postgresql://db/shop" }
+            } }
+        ] });
+        for env in [in_memory, devtools, overridden] {
+            assert_eq!(problems(&env), Ok(Vec::new()));
+        }
+    }
+
+    #[test]
+    fn masked_settings_are_not_checked() {
+        let masked = env_with(json!({ "spring.jpa.hibernate.ddl-auto": { "value": "******" } }));
+        assert!(problems(&masked).is_err());
+        assert!(problems(&json!({})).is_err());
     }
 
     #[test]

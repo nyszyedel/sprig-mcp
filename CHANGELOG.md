@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `diagnose` reports certificates of SSL bundles that have expired or will within two weeks
+- `diagnose` reports settings that lose or leak data on a server, like `spring.jpa.hibernate.ddl-auto=create` with a real database, if the `env` endpoint shows values
 - `health` and `info` show certificates in a readable form
 - `security` and `diagnose` report password encoders that do not protect passwords, needs spring-security-inspector 1.0
 

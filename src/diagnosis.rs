@@ -4,8 +4,8 @@ use anyhow::bail;
 use serde_json::Value;
 
 use crate::{
-    actuator::Actuator, certificates, exceptions, health, httpexchanges, metrics, migrations,
-    scheduledtasks, security, server::App, threaddump,
+    actuator::Actuator, certificates, config, exceptions, health, httpexchanges, metrics,
+    migrations, scheduledtasks, security, server::App, threaddump,
 };
 
 const HEALTHY: &str = "No problems found.";
@@ -66,6 +66,7 @@ pub async fn run(actuator: &Actuator) -> Result<String, String> {
         connections,
         files,
         certificates,
+        settings,
         log,
     ) = tokio::join!(
         threads(actuator),
@@ -80,6 +81,7 @@ pub async fn run(actuator: &Actuator) -> Result<String, String> {
         connections(actuator),
         open_files(actuator),
         certificates::problems(actuator),
+        settings(actuator),
         logged_errors(actuator),
     );
     let check = |name, result: anyhow::Result<Value>, problems: fn(&Value) -> Vec<String>| Check {
@@ -136,6 +138,10 @@ pub async fn run(actuator: &Actuator) -> Result<String, String> {
             result: certificates,
         },
         Check {
+            name: "settings",
+            result: settings,
+        },
+        Check {
             name: "logged errors",
             result: log,
         },
@@ -170,7 +176,7 @@ fn report(checks: &[Check]) -> String {
     let missing = names(false);
     if !missing.is_empty() {
         lines.push(format!(
-            "Not checked, the application does not have or expose it: {missing}."
+            "Not checked, the application does not have it, expose it or show its values: {missing}."
         ));
     }
     lines.join("\n")
@@ -273,6 +279,14 @@ async fn logged_errors(actuator: &Actuator) -> Result<Vec<String>, String> {
             )
         }),
     }
+}
+
+async fn settings(actuator: &Actuator) -> Result<Vec<String>, String> {
+    let env = actuator
+        .get("env")
+        .await
+        .map_err(|error| format!("{error:#}"))?;
+    config::problems(&env)
 }
 
 async fn connections(actuator: &Actuator) -> Result<Vec<String>, String> {
@@ -401,7 +415,7 @@ mod tests {
              - database connections: 2 times no database connection was free in time since the start, the pool is too small or connections are held too long\n\
              - open files: 900 of 1024 possible files and sockets are open, look for ones that are not closed\n\
              Checked: health, heap, database connections, open files.\n\
-             Not checked, the application does not have or expose it: threads, request threads, async tasks, recent requests, all requests, scheduled tasks, Flyway migrations, Spring Security, garbage collection, certificates, logged errors."
+             Not checked, the application does not have it, expose it or show its values: threads, request threads, async tasks, recent requests, all requests, scheduled tasks, Flyway migrations, Spring Security, garbage collection, certificates, settings, logged errors."
         );
     }
 

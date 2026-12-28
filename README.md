@@ -126,6 +126,8 @@ sprig-mcp --check --url http://localhost:8080/actuator
 sprig-mcp --diagnose --url https://staging.example.com/actuator
 ```
 
+Right after a deployment add `--wait 120` to give the application up to two minutes to start.
+
 Or add it to any other MCP client, for example Cursor's `mcp.json`:
 
 ```json

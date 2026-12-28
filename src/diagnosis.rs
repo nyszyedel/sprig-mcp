@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use anyhow::bail;
 use serde_json::Value;
+use tokio::time::{Instant, sleep};
 
 use crate::{
     actuator::Actuator, breakers, certificates, config, exceptions, gateway, health, httpexchanges,
@@ -15,6 +16,7 @@ const FILES_LIMIT: f64 = 0.8;
 const THREADS_LIMIT: f64 = 0.9;
 const GC_LIMIT: f64 = 0.2;
 const QUEUE_LIMIT: f64 = 100.0;
+const BETWEEN_TRIES: Duration = Duration::from_secs(2);
 const BETWEEN_DUMPS: Duration = Duration::from_millis(500);
 
 /// One part of the application and the problems found there, or why it could not be checked.
@@ -23,8 +25,12 @@ struct Check {
     result: Result<Vec<String>, String>,
 }
 
-/// Prints the problems of each application, for scripts that check a deployment.
-pub async fn print(apps: &[App]) -> anyhow::Result<()> {
+/// Prints the problems of each application, for scripts that check a deployment. All applications share the time to wait.
+pub async fn print(apps: &[App], wait: Duration) -> anyhow::Result<()> {
+    let deadline = Instant::now() + wait;
+    for app in apps {
+        wait_until_up(&app.actuator, deadline).await;
+    }
     let mut unhealthy = Vec::new();
     for app in apps {
         println!("{} ({})", app.name, app.url);
@@ -38,6 +44,19 @@ pub async fn print(apps: &[App]) -> anyhow::Result<()> {
         bail!("problems in {}", unhealthy.join(", "));
     }
     Ok(())
+}
+
+/// Gives up at the deadline without an error, the report says then what is wrong.
+async fn wait_until_up(actuator: &Actuator, deadline: Instant) {
+    while Instant::now() < deadline {
+        match actuator.get("health").await {
+            Ok(health) if health["status"] == "UP" => return,
+            // A wrong password does not get right by waiting.
+            Err(error) if error.to_string().contains("returned 401") => return,
+            _ => {}
+        }
+        sleep(BETWEEN_TRIES.min(deadline.saturating_duration_since(Instant::now()))).await;
+    }
 }
 
 pub async fn run(actuator: &Actuator) -> Result<String, String> {
@@ -408,6 +427,42 @@ mod tests {
         run(&Actuator::new(&url, Auth::None).unwrap()).await
     }
 
+    async fn waited(server: &MockServer, seconds: u64) -> Duration {
+        let url = format!("{}/actuator", server.uri());
+        let start = Instant::now();
+        let deadline = start + Duration::from_secs(seconds);
+        wait_until_up(&Actuator::new(&url, Auth::None).unwrap(), deadline).await;
+        start.elapsed()
+    }
+
+    #[tokio::test]
+    async fn waits_until_the_application_is_up() {
+        let server = MockServer::start().await;
+        Mock::given(path("/actuator/health"))
+            .respond_with(ResponseTemplate::new(503).set_body_json(json!({ "status": "DOWN" })))
+            .up_to_n_times(1)
+            .mount(&server)
+            .await;
+        answer(&server, "health", json!({ "status": "UP" })).await;
+        let time = waited(&server, 60).await;
+        assert!(
+            time >= BETWEEN_TRIES && time < 3 * BETWEEN_TRIES,
+            "{time:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn stops_waiting_at_the_deadline_and_without_access() {
+        let server = MockServer::start().await;
+        assert!(waited(&server, 1).await < Duration::from_secs(3));
+        Mock::given(path("/actuator/health"))
+            .respond_with(ResponseTemplate::new(401))
+            .with_priority(1)
+            .mount(&server)
+            .await;
+        assert!(waited(&server, 60).await < Duration::from_secs(3));
+    }
+
     #[tokio::test]
     async fn lists_the_problems_of_every_exposed_endpoint() {
         let server = MockServer::start().await;
@@ -508,8 +563,8 @@ mod tests {
                 url,
             }
         };
-        assert!(print(&[app("orders", &up)]).await.is_ok());
-        let error = print(&[app("orders", &up), app("billing", &down)])
+        assert!(print(&[app("orders", &up)], Duration::ZERO).await.is_ok());
+        let error = print(&[app("orders", &up), app("billing", &down)], Duration::ZERO)
             .await
             .unwrap_err();
         assert_eq!(error.to_string(), "problems in billing");

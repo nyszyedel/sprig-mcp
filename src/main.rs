@@ -123,6 +123,10 @@ struct Args {
     #[arg(long, conflicts_with_all = ["http", "check"])]
     diagnose: bool,
 
+    /// Seconds to wait before --diagnose until the applications are up, for a deployment that has just started.
+    #[arg(long, value_name = "SECONDS", requires = "diagnose")]
+    wait: Option<u64>,
+
     /// Allow tools that change the running application: set_log_level and evict_cache.
     #[arg(long)]
     allow_writes: bool,
@@ -254,12 +258,13 @@ async fn main() -> Result<()> {
     let token = args.http_token.clone();
     let only_check = args.check;
     let only_diagnose = args.diagnose;
+    let wait = Duration::from_secs(args.wait.unwrap_or_default());
     let apps = args.apps()?;
     if only_check {
         return check::run(&apps).await;
     }
     if only_diagnose {
-        return diagnosis::print(&apps).await;
+        return diagnosis::print(&apps, wait).await;
     }
     let sprig = Sprig::new(apps, permissions);
     match http {
@@ -363,6 +368,13 @@ mod tests {
             error.kind(),
             clap::error::ErrorKind::MissingRequiredArgument
         );
+    }
+
+    #[test]
+    fn wait_needs_diagnose() {
+        assert!(Args::try_parse_from(["sprig-mcp", "--wait=60"]).is_err());
+        let args = Args::try_parse_from(["sprig-mcp", "--diagnose", "--wait=60"]).unwrap();
+        assert_eq!(args.wait, Some(60));
     }
 
     #[test]

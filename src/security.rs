@@ -23,9 +23,14 @@ type Finding = (&'static str, &'static str, fn(&Value) -> String);
 
 pub fn summarize(report: &Value) -> String {
     let mut sections = vec![chains(&report["chains"])];
-    let findings: [Finding; 5] = [
+    let findings: [Finding; 6] = [
         ("shadowed", "Shadowed chains", shadowed_chain),
         ("shadowedRules", "Rules that never apply", shadowed_rule),
+        (
+            "unhandledEndpoints",
+            "Endpoints without a chain",
+            unhandled_endpoint,
+        ),
         (
             "missingCsrfProtection",
             "Sessions without CSRF protection",
@@ -344,6 +349,13 @@ fn hidden_errors(report: &Value) -> Option<String> {
 }
 
 /// Reported by spring-security-inspector 1.0 and later.
+fn unhandled_endpoint(entry: &Value) -> String {
+    format!(
+        "No chain handles {}, everybody can call it. Fix: a last chain without securityMatcher that ends in anyRequest().authenticated()",
+        text(&entry["endpoint"])
+    )
+}
+
 fn weak_encoder(entry: &Value) -> String {
     format!(
         "PasswordEncoder {} does not protect new passwords, {} {}. Fix: PasswordEncoderFactories.createDelegatingPasswordEncoder()",
@@ -456,6 +468,11 @@ pub fn problems(report: &Value) -> Vec<String> {
                 .map(unprotected_session),
         )
         .chain(items(&report["unsafeCors"]).iter().map(unsafe_cors))
+        .chain(
+            items(&report["unhandledEndpoints"])
+                .iter()
+                .map(unhandled_endpoint),
+        )
         .chain(
             items(&report["weakPasswordEncoders"])
                 .iter()
@@ -640,6 +657,16 @@ mod tests {
         assert!(problems[0].starts_with("webChain accepts the session of a logged-in user and CORS allows every origin together with credentials, e.g. for GET /account"));
         assert!(problems[1].starts_with("chain #2 accepts"));
         assert!(summarize(&report).contains("Sessions shared with every website:\n  webChain"));
+    }
+
+    #[test]
+    fn reports_endpoints_without_a_chain() {
+        let report = json!({ "chains": [], "unhandledEndpoints": [
+            { "endpoint": "GET /reports", "handler": "ReportController#list()" }
+        ] });
+        let expected = "No chain handles GET /reports, everybody can call it. Fix: a last chain without securityMatcher that ends in anyRequest().authenticated()";
+        assert_eq!(problems(&report), [expected]);
+        assert!(summarize(&report).ends_with(&format!("Endpoints without a chain:\n  {expected}")));
     }
 
     #[test]

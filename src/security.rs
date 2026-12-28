@@ -23,7 +23,7 @@ type Finding = (&'static str, &'static str, fn(&Value) -> String);
 
 pub fn summarize(report: &Value) -> String {
     let mut sections = vec![chains(&report["chains"])];
-    let findings: [Finding; 6] = [
+    let findings: [Finding; 7] = [
         ("shadowed", "Shadowed chains", shadowed_chain),
         ("shadowedRules", "Rules that never apply", shadowed_rule),
         (
@@ -45,6 +45,11 @@ pub fn summarize(report: &Value) -> String {
             "weakPasswordEncoders",
             "Weak password encoders",
             weak_encoder,
+        ),
+        (
+            "mixedRolePrefixes",
+            "Roles with and without the prefix ROLE_",
+            mixed_role,
         ),
     ];
     for (key, title, describe) in findings {
@@ -356,6 +361,25 @@ fn unhandled_endpoint(entry: &Value) -> String {
     )
 }
 
+/// `hasRole("ADMIN")` needs `ROLE_ADMIN`, `hasAuthority("ADMIN")` does not.
+fn mixed_role(entry: &Value) -> String {
+    let role = text(&entry["role"]);
+    let places = |key: &str| {
+        let all: Vec<&str> = items(&entry[key]).iter().map(text).collect();
+        let shown = all[..all.len().min(3)].join(", ");
+        if all.len() > 3 {
+            format!("{shown} and {} more", all.len() - 3)
+        } else {
+            shown
+        }
+    };
+    format!(
+        "A user who passes one check for {role} fails the other. ROLE_{role} is needed by {}. {role} is needed by {}. Fix: hasRole everywhere if the users have ROLE_{role}, else hasAuthority",
+        places("withPrefix"),
+        places("withoutPrefix")
+    )
+}
+
 fn weak_encoder(entry: &Value) -> String {
     format!(
         "PasswordEncoder {} does not protect new passwords, {} {}. Fix: PasswordEncoderFactories.createDelegatingPasswordEncoder()",
@@ -478,6 +502,7 @@ pub fn problems(report: &Value) -> Vec<String> {
                 .iter()
                 .map(weak_encoder),
         )
+        .chain(items(&report["mixedRolePrefixes"]).iter().map(mixed_role))
         .chain(hidden_errors(report))
         .chain(ignored)
         .chain(exposed)
@@ -677,6 +702,18 @@ mod tests {
         let expected = "PasswordEncoder encoder does not protect new passwords, NoOpPasswordEncoder stores them as plain text. Fix: PasswordEncoderFactories.createDelegatingPasswordEncoder()";
         assert_eq!(problems(&report), [expected]);
         assert!(summarize(&report).ends_with(&format!("Weak password encoders:\n  {expected}")));
+    }
+
+    #[test]
+    fn finds_roles_with_and_without_prefix() {
+        let report = json!({ "chains": [], "mixedRolePrefixes": [{
+            "role": "ADMIN",
+            "withPrefix": ["hasRole('ADMIN') for PathPattern [/admin/**] in chain 'web'"],
+            "withoutPrefix": ["@Secured({\"ADMIN\"}) at orders.delete()", "a", "b", "c", "d"]
+        }] });
+        let expected = "A user who passes one check for ADMIN fails the other. ROLE_ADMIN is needed by hasRole('ADMIN') for PathPattern [/admin/**] in chain 'web'. ADMIN is needed by @Secured({\"ADMIN\"}) at orders.delete(), a, b and 2 more. Fix: hasRole everywhere if the users have ROLE_ADMIN, else hasAuthority";
+        assert_eq!(problems(&report), [expected]);
+        assert!(summarize(&report).contains(expected));
     }
 
     #[test]

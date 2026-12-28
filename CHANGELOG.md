@@ -11,6 +11,7 @@
 - `diagnose` reports settings that lose or leak data on a server, like `spring.jpa.hibernate.ddl-auto=create` with a real database, if the `env` endpoint shows values
 - `health` and `info` show certificates in a readable form
 - `security` and `diagnose` report endpoints that no security chain handles, needs spring-security-inspector 1.0
+- `security` and `diagnose` report roles that are checked with `ROLE_` in one place and without it in another, needs spring-security-inspector 1.0
 - `security` and `diagnose` report password encoders that do not protect passwords, needs spring-security-inspector 1.0
 
 ## 0.7.0

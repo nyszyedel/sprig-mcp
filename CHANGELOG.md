@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0
 
 - `audit_events` tool for failed logins and denied access
 - `exceptions` tool that counts the exceptions in the log by root cause and place in the code, those since the last start of the application first, with the methods that led to them

@@ -1,0 +1,33 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.nyszyedel/sprig-mcp",
+  "title": "sprig",
+  "description": "Inspect a running Spring Boot application through Actuator: errors, config, security, performance",
+  "version": "0.8.0",
+  "repository": {
+    "url": "https://github.com/nyszyedel/sprig-mcp",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "cargo",
+      "identifier": "sprig-mcp",
+      "version": "0.8.0",
+      "transport": { "type": "stdio" },
+      "packageArguments": [
+        {
+          "type": "named",
+          "name": "--url",
+          "description": "Address of the Actuator endpoints",
+          "default": "http://localhost:8080/actuator",
+          "isRequired": true
+        }
+      ],
+      "environmentVariables": [
+        { "name": "SPRIG_USERNAME", "description": "User for HTTP Basic authentication" },
+        { "name": "SPRIG_PASSWORD", "description": "Password for HTTP Basic authentication", "isSecret": true },
+        { "name": "SPRIG_TOKEN", "description": "Bearer token, instead of user and password", "isSecret": true }
+      ]
+    }
+  ]
+}

@@ -106,6 +106,8 @@ powershell -ExecutionPolicy Bypass -c "irm https://github.com/nyszyedel/sprig-mc
 
 Or download a binary from the [releases](https://github.com/nyszyedel/sprig-mcp/releases), or build it from source with `cargo install sprig-mcp --locked`. For the latest changes that are not released yet use `cargo install --git https://github.com/nyszyedel/sprig-mcp`.
 
+In the [MCP Registry](https://registry.modelcontextprotocol.io) from version 0.8.0 on: `mcp-name: io.github.nyszyedel/sprig-mcp`
+
 ## Usage
 
 Add it to Claude Code:

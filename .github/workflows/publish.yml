@@ -13,3 +13,31 @@ jobs:
       - run: cargo publish --locked
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+
+  mcp-registry:
+    needs: crates-io
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PUBLISHER: https://github.com/modelcontextprotocol/registry/releases/download/v1.8.47/mcp-publisher_linux_amd64.tar.gz
+      SHA256: 3c85748eb18d1cc31b12c306e50cecf5a5b61eb8e501e57732cea5f361648917
+    steps:
+      - uses: actions/checkout@v6
+      - run: |
+          curl -sSfL "$PUBLISHER" -o mcp-publisher.tar.gz
+          echo "$SHA256  mcp-publisher.tar.gz" | sha256sum --check
+          tar xzf mcp-publisher.tar.gz mcp-publisher
+      - name: Take the version from the tag
+        run: |
+          jq --arg version "${GITHUB_REF_NAME#v}" '.version = $version | .packages[].version = $version' server.json > server.tmp
+          mv server.tmp server.json
+      - run: ./mcp-publisher login github-oidc
+      - name: Publish, as soon as crates.io shows the new README
+        run: |
+          for attempt in 1 2 3 4 5; do
+            ./mcp-publisher publish --skip-existing && exit 0
+            sleep 30
+          done
+          exit 1

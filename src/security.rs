@@ -21,43 +21,49 @@ const SENSITIVE: [&str; 10] = [
 /// The field of the report, its title and the text for each entry.
 type Finding = (&'static str, &'static str, fn(&Value) -> String);
 
+const FINDINGS: [Finding; 9] = [
+    ("shadowed", "Shadowed chains", shadowed_chain),
+    ("shadowedRules", "Rules that never apply", shadowed_rule),
+    (
+        "missingCsrfProtection",
+        "Sessions without CSRF protection",
+        unprotected_session,
+    ),
+    (
+        "unsafeCors",
+        "Sessions shared with every website",
+        unsafe_cors,
+    ),
+    (
+        "missingFrameOptions",
+        "Pages that every website can frame",
+        framed_pages,
+    ),
+    (
+        "unhandledEndpoints",
+        "Endpoints without a chain",
+        unhandled_endpoint,
+    ),
+    (
+        "weakPasswordEncoders",
+        "Weak password encoders",
+        weak_encoder,
+    ),
+    (
+        "mixedRolePrefixes",
+        "Roles with and without the prefix ROLE_",
+        mixed_role,
+    ),
+    (
+        "repeatedFilters",
+        "Filters that run too often",
+        repeated_filter,
+    ),
+];
+
 pub fn summarize(report: &Value) -> String {
     let mut sections = vec![chains(&report["chains"])];
-    let findings: [Finding; 8] = [
-        ("shadowed", "Shadowed chains", shadowed_chain),
-        ("shadowedRules", "Rules that never apply", shadowed_rule),
-        (
-            "unhandledEndpoints",
-            "Endpoints without a chain",
-            unhandled_endpoint,
-        ),
-        (
-            "missingCsrfProtection",
-            "Sessions without CSRF protection",
-            unprotected_session,
-        ),
-        (
-            "unsafeCors",
-            "Sessions shared with every website",
-            unsafe_cors,
-        ),
-        (
-            "weakPasswordEncoders",
-            "Weak password encoders",
-            weak_encoder,
-        ),
-        (
-            "mixedRolePrefixes",
-            "Roles with and without the prefix ROLE_",
-            mixed_role,
-        ),
-        (
-            "repeatedFilters",
-            "Filters that run too often",
-            repeated_filter,
-        ),
-    ];
-    for (key, title, describe) in findings {
+    for (key, title, describe) in FINDINGS {
         let lines: Vec<String> = items(&report[key])
             .iter()
             .map(|entry| format!("  {}", describe(entry)))
@@ -432,6 +438,14 @@ fn unsafe_cors(entry: &Value) -> String {
     )
 }
 
+fn framed_pages(entry: &Value) -> String {
+    format!(
+        "{} for {} accepts the session of a logged-in user but lets every website show its pages in a frame, so an attacker can trick users into clicking on them. Fix: frameOptions.sameOrigin() instead of disable()",
+        chain_of(entry),
+        text(&entry["chainMatcher"])
+    )
+}
+
 fn unprotected_session(entry: &Value) -> String {
     format!(
         "{} for {} accepts the session of a logged-in user without checking CSRF tokens, so other websites can send requests in the user's name.",
@@ -522,32 +536,9 @@ pub fn problems(report: &Value) -> Vec<String> {
             exposed.join(", ")
         )
     });
-    items(&report["shadowed"])
+    FINDINGS
         .iter()
-        .map(shadowed_chain)
-        .chain(items(&report["shadowedRules"]).iter().map(shadowed_rule))
-        .chain(
-            items(&report["missingCsrfProtection"])
-                .iter()
-                .map(unprotected_session),
-        )
-        .chain(items(&report["unsafeCors"]).iter().map(unsafe_cors))
-        .chain(
-            items(&report["unhandledEndpoints"])
-                .iter()
-                .map(unhandled_endpoint),
-        )
-        .chain(
-            items(&report["weakPasswordEncoders"])
-                .iter()
-                .map(weak_encoder),
-        )
-        .chain(items(&report["mixedRolePrefixes"]).iter().map(mixed_role))
-        .chain(
-            items(&report["repeatedFilters"])
-                .iter()
-                .map(repeated_filter),
-        )
+        .flat_map(|(key, _, describe)| items(&report[*key]).iter().map(describe))
         .chain(hidden_errors(report))
         .chain(ignored)
         .chain(exposed)
@@ -732,6 +723,21 @@ mod tests {
         assert!(problems[0].starts_with("webChain accepts the session of a logged-in user and CORS allows every origin together with credentials, e.g. for GET /account"));
         assert!(problems[1].starts_with("chain #2 accepts"));
         assert!(summarize(&report).contains("Sessions shared with every website:\n  webChain"));
+    }
+
+    #[test]
+    fn finds_pages_that_every_website_can_frame() {
+        let report = json!({ "chains": [], "missingFrameOptions": [
+            { "chain": "webChain", "order": 1, "chainMatcher": "any request" }
+        ] });
+        let problems = problems(&report);
+        assert!(problems[0].starts_with(
+            "webChain for any request accepts the session of a logged-in user but lets every website"
+        ));
+        assert!(summarize(&report).ends_with(&format!(
+            "Pages that every website can frame:\n  {}",
+            problems[0]
+        )));
     }
 
     #[test]

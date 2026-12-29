@@ -21,7 +21,7 @@ const SENSITIVE: [&str; 10] = [
 /// The field of the report, its title and the text for each entry.
 type Finding = (&'static str, &'static str, fn(&Value) -> String);
 
-const FINDINGS: [Finding; 9] = [
+const FINDINGS: [Finding; 10] = [
     ("shadowed", "Shadowed chains", shadowed_chain),
     ("shadowedRules", "Rules that never apply", shadowed_rule),
     (
@@ -43,6 +43,11 @@ const FINDINGS: [Finding; 9] = [
         "unhandledEndpoints",
         "Endpoints without a chain",
         unhandled_endpoint,
+    ),
+    (
+        "openWriteEndpoints",
+        "Endpoints that change data without a login",
+        open_write,
     ),
     (
         "weakPasswordEncoders",
@@ -438,6 +443,23 @@ fn unsafe_cors(entry: &Value) -> String {
     )
 }
 
+fn open_write(entry: &Value) -> String {
+    let rule = &entry["rule"];
+    let reason = if rule.is_null() {
+        "its chain has no authorizeHttpRequests".to_owned()
+    } else {
+        format!(
+            "of {} for {}",
+            text(&rule["access"]),
+            text(&rule["requestMatcher"])
+        )
+    };
+    format!(
+        "Everybody can call {} without a login because {reason}. Fix: open only what has to be open, e.g. requestMatchers(HttpMethod.GET, ...).permitAll(), or name the method in the rule if it is on purpose",
+        text(&entry["endpoint"])
+    )
+}
+
 fn framed_pages(entry: &Value) -> String {
     format!(
         "{} for {} accepts the session of a logged-in user but lets every website show its pages in a frame, so an attacker can trick users into clicking on them. Fix: frameOptions.sameOrigin() instead of disable()",
@@ -723,6 +745,23 @@ mod tests {
         assert!(problems[0].starts_with("webChain accepts the session of a logged-in user and CORS allows every origin together with credentials, e.g. for GET /account"));
         assert!(problems[1].starts_with("chain #2 accepts"));
         assert!(summarize(&report).contains("Sessions shared with every website:\n  webChain"));
+    }
+
+    #[test]
+    fn finds_changes_without_a_login() {
+        let report = json!({ "chains": [], "openWriteEndpoints": [
+            { "endpoint": "DELETE /api/products/{id}", "handler": "ProductController#delete()",
+              "rule": { "requestMatcher": "PathPattern [/api/**]", "access": "permitAll" } },
+            { "endpoint": "PUT /plain", "handler": "PlainController#put()", "rule": null }
+        ] });
+        let problems = problems(&report);
+        assert!(problems[0].starts_with("Everybody can call DELETE /api/products/{id} without a login because of permitAll for PathPattern [/api/**]. Fix:"));
+        assert!(problems[1].contains(
+            "PUT /plain without a login because its chain has no authorizeHttpRequests."
+        ));
+        assert!(
+            summarize(&report).contains("Endpoints that change data without a login:\n  Everybody")
+        );
     }
 
     #[test]

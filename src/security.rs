@@ -464,13 +464,23 @@ fn secured_method(method: &Value) -> String {
         .into_iter()
         .map(|annotation| {
             if ignored.contains(&annotation) {
-                format!("  {name}: {annotation} NOT CHECKED, this kind of method security is not enabled")
+                format!(
+                    "  {name}: {annotation} NOT CHECKED, {}",
+                    why_ignored(method)
+                )
             } else {
                 format!("  {name}: {annotation}")
             }
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+fn why_ignored(method: &Value) -> String {
+    match method["obstacle"].as_str() {
+        Some(obstacle) => format!("the proxy never sees calls of a {obstacle} method"),
+        None => "this kind of method security is not enabled".into(),
+    }
 }
 
 fn items(value: &Value) -> &[Value] {
@@ -492,10 +502,11 @@ pub fn problems(report: &Value) -> Vec<String> {
         .filter(|method| !items(&method["ignoredAnnotations"]).is_empty())
         .map(|method| {
             format!(
-                "{} on {}.{} is not checked, this kind of method security is not enabled",
+                "{} on {}.{} is not checked, {}",
                 strings(&method["ignoredAnnotations"]).join(", "),
                 text(&method["beanName"]),
-                text(&method["method"])
+                text(&method["method"]),
+                why_ignored(method)
             )
         });
     let exposed: Vec<&str> = SENSITIVE
@@ -658,14 +669,19 @@ mod tests {
             }],
             "securedMethods": [
                 { "beanName": "orders", "method": "cancel()", "annotations": ["@Secured"], "ignoredAnnotations": ["@Secured"] },
-                { "beanName": "orders", "method": "list()", "annotations": ["@PreAuthorize"], "ignoredAnnotations": [] }
+                { "beanName": "orders", "method": "list()", "annotations": ["@PreAuthorize"], "ignoredAnnotations": [] },
+                {
+                    "beanName": "orders", "method": "refund()", "annotations": ["@PreAuthorize"],
+                    "ignoredAnnotations": ["@PreAuthorize"], "obstacle": "private"
+                }
             ]
         });
         assert_eq!(
             problems(&report),
             [
                 "#1 admin for /api/admin/** is never reached for /api/admin/**: #0 api for /api/** matches these requests first.",
-                "@Secured on orders.cancel() is not checked, this kind of method security is not enabled"
+                "@Secured on orders.cancel() is not checked, this kind of method security is not enabled",
+                "@PreAuthorize on orders.refund() is not checked, the proxy never sees calls of a private method"
             ]
         );
     }

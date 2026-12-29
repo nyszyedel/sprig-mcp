@@ -15,6 +15,7 @@
 - `security` and `diagnose` report roles that are checked with `ROLE_` in one place and without it in another, needs spring-security-inspector 1.0
 - `security` and `diagnose` report filters that run twice or for other chains because they are beans, needs spring-security-inspector 1.0
 - `security` and `diagnose` report password encoders that do not protect passwords, needs spring-security-inspector 1.0
+- `security` and `diagnose` report `@PreAuthorize` on private, final and static methods, where it is never checked, needs spring-security-inspector 1.0
 
 ## 0.7.0
 

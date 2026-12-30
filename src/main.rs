@@ -22,6 +22,7 @@ mod info;
 mod logfile;
 mod loggers;
 mod mappings;
+mod memory;
 mod metrics;
 mod migrations;
 mod osv;

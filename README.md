@@ -23,6 +23,7 @@ A single binary, no JVM or Node.js needed.
 | `conditions` | `/conditions` | Why is an auto-configuration or bean method active or not? |
 | `metrics` | `/metrics` or `/prometheus` | Which metrics exist, what are their current values and how fast do they change? |
 | `slow_endpoints` | `/metrics` | Which endpoints are slow, take most of the time or fail? With `outgoing`, which other service is slow? |
+| `memory` | `/metrics` | How full is the heap, what uses memory outside of it and how long does the garbage collector pause the application? |
 | `connection_pools` | `/metrics` | Are all database connections in use, who waits for one and how long are they held? |
 | `loggers` | `/loggers` | Which log level does a logger have and is it configured or inherited? |
 | `scheduled_tasks` | `/scheduledtasks` | When does a scheduled job run and did its last run fail? |

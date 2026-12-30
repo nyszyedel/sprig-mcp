@@ -20,7 +20,7 @@ use serde_json::Value;
 use crate::{
     actuator::Actuator, auditevents, beans, breakers, caches, conditions, config, configprops,
     dependencies, diagnosis, exceptions, gateway, health, heap, httpexchanges, info, logfile,
-    loggers, mappings, metrics, migrations, osv, osv::Osv, pools, profile, quartz, request,
+    loggers, mappings, memory, metrics, migrations, osv, osv::Osv, pools, profile, quartz, request,
     scheduledtasks, security, startup, threaddump, traffic,
 };
 
@@ -591,6 +591,13 @@ impl Sprig {
         Parameters(request): Parameters<AppRequest>,
     ) -> Result<String, String> {
         pools::report(self.actuator(request.app.as_deref())?).await
+    }
+
+    #[tool(
+        description = "Memory of the JVM: how full the heap and its areas are, memory outside the heap, and how often and how long the garbage collector pauses the application. For which classes fill the heap, see heap_histogram if it is offered."
+    )]
+    async fn memory(&self, Parameters(request): Parameters<AppRequest>) -> Result<String, String> {
+        memory::report(self.actuator(request.app.as_deref())?).await
     }
 
     #[tool(

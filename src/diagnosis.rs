@@ -507,7 +507,7 @@ fn heap_problem(used: f64, max: f64) -> Option<String> {
     let share = used / max;
     (max > 0.0 && share > HEAP_LIMIT).then(|| {
         format!(
-            "{:.0} % of the maximum heap is used, see metrics jvm.memory.used and jvm.gc.pause",
+            "{:.0} % of the maximum heap is used, see memory",
             share * 100.0
         )
     })
@@ -516,7 +516,7 @@ fn heap_problem(used: f64, max: f64) -> Option<String> {
 fn gc_problem(share: f64) -> Option<String> {
     (share > GC_LIMIT).then(|| {
         format!(
-            "{:.0} % of the CPU time goes into garbage collection, the heap is too small or something fills it, see metrics jvm.memory.used and jvm.gc.pause",
+            "{:.0} % of the CPU time goes into garbage collection, the heap is too small or something fills it, see memory",
             share * 100.0
         )
     })
@@ -609,7 +609,7 @@ mod tests {
             diagnose(&server).await.unwrap(),
             "5 problems found:\n\
              - health: db is DOWN\n\
-             - heap: 95 % of the maximum heap is used, see metrics jvm.memory.used and jvm.gc.pause\n\
+             - heap: 95 % of the maximum heap is used, see memory\n\
              - database connections: 4 threads wait for a database connection, see connection_pools and thread_dump\n\
              - database connections: 2 times no database connection was free in time since the start, the pool is too small or connections are held too long\n\
              - open files: 900 of 1024 possible files and sockets are open, look for ones that are not closed\n\

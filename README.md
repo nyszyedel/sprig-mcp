@@ -43,6 +43,7 @@ A single binary, no JVM or Node.js needed.
 | `heap_histogram` | `/heapdump` | Which classes fill the memory, and which grew since the last call? Only with `--allow-heap-dump` |
 | `gateway_routes` | `/gateway/routes` | Which route of a Spring Cloud Gateway takes a request and where does it go? Which routes are never used? |
 | `circuit_breakers` | `/circuitbreakers`, `/circuitbreakerevents` | Which circuit breaker of Resilience4j rejects calls, since when and because of which error? |
+| `kafka_consumers` | `/metrics` | How many records are the Kafka consumers behind, and do they catch up? |
 | `caches` | `/caches`, `/metrics` | Which caches exist, which cache manager and store do they use, and how often does a read find a value? |
 | `security` | `/securityfilterchains` | Which filter chains and authorization rules exist, which chains are never reached, which method security annotations are not checked, which endpoints are open? |
 | `simulate_request` | `/securityfilterchains/{path}` | Which chain handles a request and is it granted for these roles? With an origin: does CORS block it, and why? |

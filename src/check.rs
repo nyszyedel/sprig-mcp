@@ -6,7 +6,7 @@ use serde_json::Value;
 use crate::server::App;
 
 /// Tools with the endpoints they read, one of them is enough, and what an application needs to have them.
-const TOOLS: [(&str, &[&str], &str); 30] = [
+const TOOLS: [(&str, &[&str], &str); 31] = [
     ("health", &["health"], ""),
     ("info", &["info"], ""),
     ("mappings", &["mappings"], ""),
@@ -24,6 +24,11 @@ const TOOLS: [(&str, &[&str], &str); 30] = [
     ("scheduled_tasks", &["scheduledtasks"], ""),
     ("caches", &["caches"], "a CacheManager"),
     ("quartz_jobs", &["quartz"], "Quartz"),
+    (
+        "kafka_consumers",
+        &["metrics", "prometheus"],
+        "spring-kafka",
+    ),
     ("circuit_breakers", &["circuitbreakers"], "Resilience4j"),
     (
         "gateway_routes",
@@ -163,7 +168,7 @@ mod tests {
             .filter(|id| !["beans", "flyway", "liquibase"].contains(id))
             .collect();
         let report = report(&exposed);
-        assert!(report.starts_with("  28 of 30 tools work: health, info, mappings, config,"));
+        assert!(report.starts_with("  29 of 31 tools work: health, info, mappings, config,"));
         assert!(report.ends_with(
             "\n  To get the others, add to management.endpoints.web.exposure.include: beans,flyway,liquibase\n  \
              migrations also needs Flyway or Liquibase"

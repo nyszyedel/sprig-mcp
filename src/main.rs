@@ -19,6 +19,7 @@ mod hprof;
 mod http;
 mod httpexchanges;
 mod info;
+mod kafka;
 mod logfile;
 mod loggers;
 mod mappings;

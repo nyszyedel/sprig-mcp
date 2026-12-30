@@ -19,9 +19,9 @@ use serde_json::Value;
 
 use crate::{
     actuator::Actuator, auditevents, beans, breakers, caches, conditions, config, configprops,
-    dependencies, diagnosis, exceptions, gateway, health, heap, httpexchanges, info, logfile,
-    loggers, mappings, memory, metrics, migrations, osv, osv::Osv, pools, profile, quartz, request,
-    scheduledtasks, security, startup, threaddump, traffic,
+    dependencies, diagnosis, exceptions, gateway, health, heap, httpexchanges, info, kafka,
+    logfile, loggers, mappings, memory, metrics, migrations, osv, osv::Osv, pools, profile, quartz,
+    request, scheduledtasks, security, startup, threaddump, traffic,
 };
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -157,6 +157,14 @@ pub struct GatewayRoutesRequest {
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct CircuitBreakersRequest {
     /// Part of the name, e.g. "payment". Without it, all circuit breakers are listed.
+    query: Option<String>,
+    /// Name of the application to inspect. Only needed when several are configured, see the server instructions.
+    app: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct KafkaConsumersRequest {
+    /// Part of the topic name, e.g. "orders". Without it, all topics are listed.
     query: Option<String>,
     /// Name of the application to inspect. Only needed when several are configured, see the server instructions.
     app: Option<String>,
@@ -598,6 +606,20 @@ impl Sprig {
     )]
     async fn memory(&self, Parameters(request): Parameters<AppRequest>) -> Result<String, String> {
         memory::report(self.actuator(request.app.as_deref())?).await
+    }
+
+    #[tool(
+        description = "Kafka topics the application consumes: how many records its consumers are behind, how fast they read and how long they need to catch up. For events that arrive late or not at all."
+    )]
+    async fn kafka_consumers(
+        &self,
+        Parameters(request): Parameters<KafkaConsumersRequest>,
+    ) -> Result<String, String> {
+        kafka::report(
+            self.actuator(request.app.as_deref())?,
+            request.query.as_deref(),
+        )
+        .await
     }
 
     #[tool(

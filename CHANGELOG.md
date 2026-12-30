@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Changed:** sprig-mcp offers only tools whose endpoints the running application exposes, which leaves more of the agent's context for your code. `--all-tools` offers all of them as before
+
 ## 1.0.0
 
 - `refresh_config` tool, only with `--allow-writes`: an application with Spring Cloud reads its configuration again

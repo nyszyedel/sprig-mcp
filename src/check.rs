@@ -1,9 +1,12 @@
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, time::Duration};
 
 use anyhow::{Result, bail};
 use serde_json::Value;
 
 use crate::server::App;
+
+/// MCP clients wait for the first answer of the server, so an application gets little time.
+const STARTUP_LIMIT: Duration = Duration::from_secs(3);
 
 /// Tools with the endpoints they read, one of them is enough, and what an application needs to have them.
 const TOOLS: [(&str, &[&str], &str); 35] = [
@@ -130,6 +133,22 @@ pub async fn run(apps: &[App]) -> Result<()> {
     Ok(())
 }
 
+/// Tools that none of the applications can answer. Empty if one of them is not running yet, because it may have everything.
+pub async fn unusable_tools(apps: &[App]) -> Vec<&'static str> {
+    let mut exposed = BTreeSet::new();
+    for app in apps {
+        match tokio::time::timeout(STARTUP_LIMIT, app.actuator.index()).await {
+            Ok(Ok(index)) => exposed.extend(endpoints(&index).into_iter().map(str::to_owned)),
+            _ => return Vec::new(),
+        }
+    }
+    TOOLS
+        .iter()
+        .filter(|(_, endpoints, _)| !endpoints.iter().any(|id| exposed.contains(*id)))
+        .map(|(name, _, _)| *name)
+        .collect()
+}
+
 /// Ids of the exposed endpoints, taken from links like metrics and metrics-requiredMetricName.
 fn endpoints(index: &Value) -> BTreeSet<&str> {
     index["_links"]
@@ -173,8 +192,46 @@ fn report(exposed: &BTreeSet<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
+    use wiremock::{Mock, MockServer, ResponseTemplate, matchers::path};
 
     use super::*;
+    use crate::actuator::{Actuator, Auth};
+
+    fn app(url: &str) -> App {
+        App {
+            name: url.to_owned(),
+            url: url.to_owned(),
+            actuator: Actuator::new(url, Auth::None).unwrap(),
+        }
+    }
+
+    async fn exposing(endpoint: &str) -> MockServer {
+        let server = MockServer::start().await;
+        Mock::given(path("/actuator"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(json!({ "_links": { endpoint: {} } })),
+            )
+            .mount(&server)
+            .await;
+        server
+    }
+
+    #[tokio::test]
+    async fn finds_tools_that_no_application_can_answer() {
+        let (first, second) = tokio::join!(exposing("quartz"), exposing("caches"));
+        let [first, second] = [first, second].map(|server| format!("{}/actuator", server.uri()));
+        let unusable = unusable_tools(&[app(&first)]).await;
+        assert_eq!(unusable.len(), TOOLS.len() - 1);
+        assert!(!unusable.contains(&"quartz_jobs"));
+        let unusable = unusable_tools(&[app(&first), app(&second)]).await;
+        assert!(!unusable.contains(&"quartz_jobs") && !unusable.contains(&"caches"));
+    }
+
+    #[tokio::test]
+    async fn keeps_all_tools_while_an_application_is_down() {
+        let app = app("http://127.0.0.1:9/actuator");
+        assert_eq!(unusable_tools(&[app]).await, [""; 0]);
+    }
 
     #[test]
     fn reports_missing_endpoints_and_what_they_need() {

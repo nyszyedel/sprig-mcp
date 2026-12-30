@@ -157,6 +157,10 @@ struct Args {
     #[arg(long, value_name = "FILE", conflicts_with_all = ["http", "check", "diagnose", "snapshot"])]
     changes_since: Option<PathBuf>,
 
+    /// Offer all tools, also those the running applications do not expose the endpoints for.
+    #[arg(long, env = "SPRIG_ALL_TOOLS")]
+    all_tools: bool,
+
     /// Allow tools that change the running application: set_log_level, evict_cache and refresh_config.
     #[arg(long)]
     allow_writes: bool,
@@ -302,6 +306,7 @@ async fn main() -> Result<()> {
     let format = args.format;
     let save_to = args.snapshot.clone();
     let compare_with = args.changes_since.clone();
+    let all_tools = args.all_tools;
     let apps = args.apps()?;
     if only_check {
         return check::run(&apps).await;
@@ -315,7 +320,12 @@ async fn main() -> Result<()> {
     if let Some(path) = compare_with {
         return snapshot::print_changes(&apps, &path).await;
     }
-    let sprig = Sprig::new(apps, permissions);
+    let unusable = if all_tools {
+        Vec::new()
+    } else {
+        check::unusable_tools(&apps).await
+    };
+    let sprig = Sprig::new(apps, permissions).without(unusable);
     match http {
         Some(addr) => http::serve(sprig, addr, allowed_hosts, token).await,
         None => {

@@ -337,6 +337,8 @@ pub struct Sprig {
     /// The first state of each application that `changes` saw.
     snapshots: Arc<Mutex<HashMap<String, Snapshot>>>,
     osv: Osv,
+    /// Tools left out because the applications do not expose what they need.
+    hidden: Vec<&'static str>,
 }
 
 /// What the tools may do besides reading.
@@ -387,7 +389,20 @@ impl Sprig {
             heaps: Arc::default(),
             snapshots: Arc::default(),
             osv: Osv::new(osv::URL),
+            hidden: Vec::new(),
         }
+    }
+
+    /// Leaves out tools the applications cannot answer, so they do not fill the context of the agent.
+    pub fn without(mut self, tools: Vec<&'static str>) -> Self {
+        self.hidden = tools
+            .into_iter()
+            .filter(|tool| self.tool_router.has_route(tool))
+            .collect();
+        for tool in &self.hidden {
+            self.tool_router.remove_route(tool);
+        }
+        self
     }
 
     #[tool(
@@ -1166,7 +1181,11 @@ impl ServerHandler for Sprig {
             env!("CARGO_PKG_NAME"),
             env!("CARGO_PKG_VERSION"),
         ))
-        .with_instructions(instructions(&self.apps))
+        .with_instructions(format!(
+            "{}{}",
+            instructions(&self.apps),
+            left_out(&self.hidden)
+        ))
     }
 }
 
@@ -1209,6 +1228,17 @@ fn instructions(apps: &[App]) -> String {
             )
         }
     }
+}
+
+/// Lets the agent explain why a tool is missing instead of guessing.
+fn left_out(tools: &[&str]) -> String {
+    if tools.is_empty() {
+        return String::new();
+    }
+    format!(
+        " Tools left out, because the application does not expose their endpoints: {}. `sprig-mcp --check` tells what they need, restart sprig-mcp afterwards.",
+        tools.join(", ")
+    )
 }
 
 fn names(apps: &[App]) -> Vec<&str> {
@@ -1565,6 +1595,16 @@ mod tests {
                 .tool_router
                 .has_route("heap_histogram")
         );
+    }
+
+    #[test]
+    fn leaves_out_tools_and_says_so() {
+        let sprig =
+            Sprig::new(apps(), Permissions::default()).without(vec!["caches", "heap_histogram"]);
+        assert!(!sprig.tool_router.has_route("caches"));
+        assert!(sprig.tool_router.has_route("health"));
+        let instructions = sprig.get_info().instructions.unwrap();
+        assert!(instructions.contains("expose their endpoints: caches. "));
     }
 
     #[tokio::test]

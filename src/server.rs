@@ -21,8 +21,8 @@ use crate::{
     actuator::Actuator, auditevents, beans, breakers, caches, conditions, config, configprops,
     dependencies, diagnosis, exceptions, gateway, health, heap, httpexchanges, info, kafka,
     logfile, loggers, mappings, memory, metrics, migrations, modules, osv, osv::Osv, pools,
-    profile, quartz, request, scheduledtasks, security, snapshot::Snapshot, startup, threaddump,
-    traffic,
+    profile, quartz, request, scheduledtasks, security, sessions, snapshot::Snapshot, startup,
+    threaddump, traffic,
 };
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -175,6 +175,14 @@ pub struct KafkaConsumersRequest {
 pub struct ModulesRequest {
     /// Part of the name or package of a module, e.g. "order". Without it, all modules are listed.
     query: Option<String>,
+    /// Name of the application to inspect. Only needed when several are configured, see the server instructions.
+    app: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SessionsRequest {
+    /// Exact name of the user, e.g. "alice".
+    username: String,
     /// Name of the application to inspect. Only needed when several are configured, see the server instructions.
     app: Option<String>,
 }
@@ -712,6 +720,20 @@ impl Sprig {
     }
 
     #[tool(
+        description = "Sessions of one user in an application with Spring Session: when each was created and last used, when it ends and which attributes it holds. For users who are logged out unexpectedly or stay logged in. Session ids are left out."
+    )]
+    async fn sessions(
+        &self,
+        Parameters(request): Parameters<SessionsRequest>,
+    ) -> Result<String, String> {
+        self.actuator(request.app.as_deref())?
+            .get_with("sessions", &[], &[("username", &request.username)])
+            .await
+            .map(|value| sessions::summarize(&value, &request.username))
+            .map_err(|error| sessions_hint(format!("{error:#}")))
+    }
+
+    #[tool(
         description = "Changes the log level of a logger or logger group in the running application, e.g. to DEBUG while investigating a problem. Takes effect immediately and lasts until the application restarts."
     )]
     async fn set_log_level(
@@ -1171,6 +1193,16 @@ fn inspector_hint(error: String) -> String {
 fn modulith_hint(error: String) -> String {
     if error.contains("returned 404") {
         format!("{error} The endpoint comes from spring-modulith-actuator.")
+    } else {
+        error
+    }
+}
+
+fn sessions_hint(error: String) -> String {
+    if error.contains("returned 404") {
+        format!(
+            "{error} The endpoint only exists with Spring Session and a repository that finds sessions by user, e.g. Redis with spring.session.redis.repository-type=indexed or JDBC."
+        )
     } else {
         error
     }

@@ -37,6 +37,7 @@ mod request;
 mod scheduledtasks;
 mod security;
 mod server;
+mod sessions;
 mod settings;
 mod snapshot;
 mod startup;

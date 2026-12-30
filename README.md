@@ -46,6 +46,8 @@ A single binary, no JVM or Node.js needed.
 | `gateway_routes` | `/gateway/routes` | Which route of a Spring Cloud Gateway takes a request and where does it go? Which routes are never used? |
 | `circuit_breakers` | `/circuitbreakers`, `/circuitbreakerevents` | Which circuit breaker of Resilience4j rejects calls, since when and because of which error? |
 | `kafka_consumers` | `/metrics` | How many records are the Kafka consumers behind, and do they catch up? |
+| `modules` | `/modulith` | Which modules of a Spring Modulith application use each other, and how? |
+| `sessions` | `/sessions` | Which sessions does a user have, and when do they end? For applications with Spring Session |
 | `caches` | `/caches`, `/metrics` | Which caches exist, which cache manager and store do they use, and how often does a read find a value? |
 | `security` | `/securityfilterchains` | Which filter chains and authorization rules exist, which chains are never reached, which method security annotations are not checked, which endpoints are open? |
 | `simulate_request` | `/securityfilterchains/{path}` | Which chain handles a request and is it granted for these roles? With an origin: does CORS block it, and why? |
@@ -245,7 +247,7 @@ services:
 The application needs the endpoints exposed, for example in `application.properties`:
 
 ```properties
-management.endpoints.web.exposure.include=health,info,mappings,beans,env,configprops,conditions,metrics,loggers,scheduledtasks,quartz,gateway,circuitbreakers,circuitbreakerevents,caches,threaddump,startup,sbom,httpexchanges,auditevents,logfile,flyway,liquibase,securityfilterchains
+management.endpoints.web.exposure.include=health,info,mappings,beans,env,configprops,conditions,metrics,loggers,scheduledtasks,quartz,gateway,circuitbreakers,circuitbreakerevents,caches,threaddump,startup,sbom,httpexchanges,auditevents,logfile,modulith,sessions,flyway,liquibase,securityfilterchains
 ```
 
 If your application only exposes `prometheus` in production, `metrics`, `slow_endpoints` and `diagnose` read the metrics from there.

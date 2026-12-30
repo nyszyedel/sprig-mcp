@@ -37,6 +37,7 @@ mod scheduledtasks;
 mod security;
 mod server;
 mod settings;
+mod snapshot;
 mod startup;
 mod threaddump;
 mod traffic;
@@ -144,6 +145,14 @@ struct Args {
     /// How --diagnose prints the problems.
     #[arg(long, value_enum, default_value_t, requires = "diagnose")]
     format: Format,
+
+    /// Write the state of the application to a file and exit, to see later what changed.
+    #[arg(long, value_name = "FILE", conflicts_with_all = ["http", "check", "diagnose"])]
+    snapshot: Option<PathBuf>,
+
+    /// Print what changed in the application since a --snapshot and exit, e.g. after a deployment.
+    #[arg(long, value_name = "FILE", conflicts_with_all = ["http", "check", "diagnose", "snapshot"])]
+    changes_since: Option<PathBuf>,
 
     /// Allow tools that change the running application: set_log_level and evict_cache.
     #[arg(long)]
@@ -288,12 +297,20 @@ async fn main() -> Result<()> {
     let wait = Duration::from_secs(args.wait.unwrap_or_default());
     let known = args.known_problems();
     let format = args.format;
+    let save_to = args.snapshot.clone();
+    let compare_with = args.changes_since.clone();
     let apps = args.apps()?;
     if only_check {
         return check::run(&apps).await;
     }
     if only_diagnose {
         return diagnosis::print(&apps, wait, &known, format).await;
+    }
+    if let Some(path) = save_to {
+        return snapshot::save(&apps, &path).await;
+    }
+    if let Some(path) = compare_with {
+        return snapshot::print_changes(&apps, &path).await;
     }
     let sprig = Sprig::new(apps, permissions);
     match http {

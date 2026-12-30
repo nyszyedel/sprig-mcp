@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `--snapshot` saves the state of an application, `--changes-since` prints what is different later: version, endpoints, security rules, configuration and libraries
 - `compare_mappings` tool: endpoints that only one of two applications has
 - `kafka_consumers` tool: how many records the consumers are behind and when they catch up. `diagnose` reports topics nobody reads any more
 - `memory` tool: heap, memory outside the heap and pauses of the garbage collector

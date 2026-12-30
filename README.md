@@ -138,6 +138,15 @@ For a script of your own, `--format json` prints the problems as JSON.
 
 Right after a deployment add `--wait 120` to give the application up to two minutes to start.
 
+To see what a deployment changed, save the state before and compare it afterwards. It shows the new version, endpoints that are new or gone, other security rules, other configuration and other library versions:
+
+```bash
+sprig-mcp --snapshot before.json --url https://staging.example.com/actuator
+sprig-mcp --changes-since before.json --url https://staging.example.com/actuator
+```
+
+The file contains the property values the application shows, so treat it like a configuration file with secrets.
+
 In GitHub Actions, from version 0.8.0 on:
 
 ```yaml

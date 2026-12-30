@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.0.0
 
 - **Changed:** sprig-mcp offers only tools whose endpoints the running application exposes, which leaves more of the agent's context for your code. `--all-tools` offers all of them as before
 

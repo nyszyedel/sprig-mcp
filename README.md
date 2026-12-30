@@ -157,7 +157,7 @@ The file contains the property values the application shows, so treat it like a 
 In GitHub Actions, from version 0.8.0 on:
 
 ```yaml
-- uses: nyszyedel/sprig-mcp@v1.0.0
+- uses: nyszyedel/sprig-mcp@v2.0.0
   with:
     url: https://staging.example.com/actuator
     token: ${{ secrets.ACTUATOR_TOKEN }}

@@ -130,6 +130,8 @@ sprig-mcp --diagnose --url https://staging.example.com/actuator
 
 A problem that you know and accept does not have to fail the pipeline. Leave it out with a part of its text, as often as you need: `--ignore "mail is DOWN"`.
 
+For a script of your own, `--format json` prints the problems as JSON.
+
 Right after a deployment add `--wait 120` to give the application up to two minutes to start.
 
 In GitHub Actions, from version 0.8.0 on:

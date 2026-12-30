@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.0
 
 - `refresh_config` tool, only with `--allow-writes`: an application with Spring Cloud reads its configuration again
 - `integration_flows` tool for Spring Integration: endpoints with their channels and failed messages, which `diagnose` reports too

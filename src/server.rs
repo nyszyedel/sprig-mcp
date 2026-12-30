@@ -20,8 +20,9 @@ use serde_json::Value;
 use crate::{
     actuator::Actuator, auditevents, beans, breakers, caches, conditions, config, configprops,
     dependencies, diagnosis, exceptions, gateway, health, heap, httpexchanges, info, kafka,
-    logfile, loggers, mappings, memory, metrics, migrations, osv, osv::Osv, pools, profile, quartz,
-    request, scheduledtasks, security, snapshot::Snapshot, startup, threaddump, traffic,
+    logfile, loggers, mappings, memory, metrics, migrations, modules, osv, osv::Osv, pools,
+    profile, quartz, request, scheduledtasks, security, snapshot::Snapshot, startup, threaddump,
+    traffic,
 };
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -165,6 +166,14 @@ pub struct CircuitBreakersRequest {
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct KafkaConsumersRequest {
     /// Part of the topic name, e.g. "orders". Without it, all topics are listed.
+    query: Option<String>,
+    /// Name of the application to inspect. Only needed when several are configured, see the server instructions.
+    app: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ModulesRequest {
+    /// Part of the name or package of a module, e.g. "order". Without it, all modules are listed.
     query: Option<String>,
     /// Name of the application to inspect. Only needed when several are configured, see the server instructions.
     app: Option<String>,
@@ -689,6 +698,20 @@ impl Sprig {
     }
 
     #[tool(
+        description = "Modules of a Spring Modulith application: which other modules each one uses, through beans, types or events, and which ones use it. Shows what a change to a module affects. Needs spring-modulith-actuator in the application."
+    )]
+    async fn modules(
+        &self,
+        Parameters(request): Parameters<ModulesRequest>,
+    ) -> Result<String, String> {
+        self.fetch(request.app.clone(), "modulith", |value| {
+            modules::summarize(value, request.query.as_deref())
+        })
+        .await
+        .map_err(modulith_hint)
+    }
+
+    #[tool(
         description = "Changes the log level of a logger or logger group in the running application, e.g. to DEBUG while investigating a problem. Takes effect immediately and lasts until the application restarts."
     )]
     async fn set_log_level(
@@ -1140,6 +1163,14 @@ fn inspector_hint(error: String) -> String {
         format!(
             "{error} The endpoint comes from spring-security-inspector, add it to the application: https://github.com/nyszyedel/spring-security-inspector"
         )
+    } else {
+        error
+    }
+}
+
+fn modulith_hint(error: String) -> String {
+    if error.contains("returned 404") {
+        format!("{error} The endpoint comes from spring-modulith-actuator.")
     } else {
         error
     }

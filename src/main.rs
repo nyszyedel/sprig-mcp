@@ -26,6 +26,7 @@ mod mappings;
 mod memory;
 mod metrics;
 mod migrations;
+mod modules;
 mod osv;
 mod pools;
 mod profile;

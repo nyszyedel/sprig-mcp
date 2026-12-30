@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `refresh_config` tool, only with `--allow-writes`: an application with Spring Cloud reads its configuration again
 - `integration_flows` tool for Spring Integration: endpoints with their channels and failed messages, which `diagnose` reports too
 - `sessions` tool for Spring Session: when the sessions of a user started, were last used and end, without their ids
 - `modules` tool for Spring Modulith: which modules use each other through beans, types or events

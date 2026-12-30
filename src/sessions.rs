@@ -35,7 +35,11 @@ pub fn summarize(sessions: &Value, username: &str) -> String {
     if lines.is_empty() {
         return format!("'{username}' has no session.");
     }
-    lines.insert(0, format!("'{username}' has {} sessions:", lines.len()));
+    let count = match lines.len() {
+        1 => "1 session".to_owned(),
+        count => format!("{count} sessions"),
+    };
+    lines.insert(0, format!("'{username}' has {count}:"));
     lines.join("\n")
 }
 
@@ -57,7 +61,7 @@ mod tests {
         }] });
         assert_eq!(
             summarize(&sessions, "alice"),
-            "'alice' has 1 sessions:\n\
+            "'alice' has 1 session:\n\
              Created 2026-12-30T10:00:00Z, last used 2026-12-30T12:00:00Z, ends after 30 minutes without a request\n  \
              holds SPRING_SECURITY_CONTEXT, cart"
         );

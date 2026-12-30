@@ -146,6 +146,27 @@ pub fn problems(env: &Value) -> Result<Vec<String>, String> {
     Ok(problems)
 }
 
+/// What Spring Cloud reports after it has read the configuration again.
+pub fn refreshed(changed: &Value) -> String {
+    let names: Vec<&str> = changed
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    if names.is_empty() {
+        return "Read the configuration again, nothing changed.".to_owned();
+    }
+    let count = match names.len() {
+        1 => "1 property".to_owned(),
+        count => format!("{count} properties"),
+    };
+    format!(
+        "Read the configuration again, {count} changed: {}. Beans with @RefreshScope and @ConfigurationProperties use the new values, others keep the old ones until a restart.",
+        names.join(", ")
+    )
+}
+
 /// Properties with a different effective value in two applications. Leaves out what only the JVM or shell defines.
 pub fn compare(left: (&str, &Value), right: (&str, &Value), query: &str) -> String {
     let sources = [property_sources(left.1), property_sources(right.1)];
@@ -342,6 +363,17 @@ mod tests {
             } },
             { "name": "systemEnvironment" }
         ] })
+    }
+
+    #[test]
+    fn names_refreshed_properties() {
+        assert_eq!(
+            refreshed(&json!([])),
+            "Read the configuration again, nothing changed."
+        );
+        assert!(refreshed(&json!(["pool.size", "mail.host"])).starts_with(
+            "Read the configuration again, 2 properties changed: pool.size, mail.host."
+        ));
     }
 
     #[test]

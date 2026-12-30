@@ -1108,6 +1108,20 @@ impl Sprig {
         Ok(format!("Cleared cache {} of {manager}.", request.cache))
     }
 
+    #[tool(
+        description = "Makes the running application read its configuration again, e.g. from a Spring Cloud Config server, and tells which properties changed. Needs Spring Cloud and the refresh endpoint."
+    )]
+    async fn refresh_config(
+        &self,
+        Parameters(request): Parameters<AppRequest>,
+    ) -> Result<String, String> {
+        self.actuator(request.app.as_deref())?
+            .trigger("refresh")
+            .await
+            .map(|changed| config::refreshed(&changed))
+            .map_err(|error| format!("{error:#}"))
+    }
+
     /// Two different applications to compare.
     fn pair(&self, app: Option<&str>, other: &str) -> Result<(&App, &App), String> {
         let left = select(&self.apps, app)?;
@@ -1159,7 +1173,7 @@ impl ServerHandler for Sprig {
 const LOG_BYTES: usize = 256 * 1024;
 
 /// Tools that change the running application.
-const WRITE_TOOLS: [&str; 2] = ["set_log_level", "evict_cache"];
+const WRITE_TOOLS: [&str; 3] = ["set_log_level", "evict_cache", "refresh_config"];
 
 const LEVELS: [&str; 6] = ["TRACE", "DEBUG", "INFO", "WARN", "ERROR", "OFF"];
 
@@ -1551,6 +1565,25 @@ mod tests {
                 .tool_router
                 .has_route("heap_histogram")
         );
+    }
+
+    #[tokio::test]
+    async fn reads_the_configuration_again() {
+        let server = wiremock::MockServer::start().await;
+        wiremock::Mock::given(wiremock::matchers::method("POST"))
+            .and(wiremock::matchers::path("/actuator/refresh"))
+            .respond_with(
+                wiremock::ResponseTemplate::new(200)
+                    .set_body_json(serde_json::json!(["pool.size"])),
+            )
+            .mount(&server)
+            .await;
+        let request = AppRequest { app: None };
+        let answer = sprig_for(&server)
+            .await
+            .refresh_config(Parameters(request))
+            .await;
+        assert!(answer.unwrap().contains("1 property changed: pool.size"));
     }
 
     #[tokio::test]

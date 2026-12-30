@@ -157,7 +157,7 @@ struct Args {
     #[arg(long, value_name = "FILE", conflicts_with_all = ["http", "check", "diagnose", "snapshot"])]
     changes_since: Option<PathBuf>,
 
-    /// Allow tools that change the running application: set_log_level and evict_cache.
+    /// Allow tools that change the running application: set_log_level, evict_cache and refresh_config.
     #[arg(long)]
     allow_writes: bool,
 

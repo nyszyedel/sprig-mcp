@@ -55,6 +55,7 @@ A single binary, no JVM or Node.js needed.
 | `explain_request` | `/mappings`, `/securityfilterchains/{path}`, `/metrics` | Why does this request fail? Controller method or 404/405, security decision, CSRF, past requests |
 | `set_log_level` | `POST /loggers/{name}` | Turn on DEBUG for a logger while investigating, only with `--allow-writes` |
 | `evict_cache` | `DELETE /caches/{name}` | Clear a cache to rule out stale entries, only with `--allow-writes` |
+| `refresh_config` | `POST /refresh` | Read the configuration again in an application with Spring Cloud, only with `--allow-writes` |
 
 `security` and `simulate_request` need [spring-security-inspector](https://github.com/nyszyedel/spring-security-inspector) in the application, `explain_request` shows more with it. `http_exchanges` needs an `HttpExchangeRepository` bean, e.g. `InMemoryHttpExchangeRepository`, otherwise Spring Boot does not record requests. `audit_events` needs an `AuditEventRepository` bean the same way, e.g. `InMemoryAuditEventRepository`. `startup` needs a `BufferingApplicationStartup` on the `SpringApplication`. `circuit_breakers` needs `resilience4j-spring-boot3` or `resilience4j-spring-boot4`. `gateway_routes` needs Spring Cloud Gateway with `management.endpoint.gateway.access=read-only`. `dependencies` needs an SBOM, which Spring Boot packages when the build applies the CycloneDX plugin. `logfile` and `exceptions` need `logging.file.name` or `logging.file.path`, and pass log lines to the agent as they are, so check that the log contains no secrets.
 
@@ -277,7 +278,7 @@ claude mcp add sprig -e SPRIG_USERNAME=admin -e SPRIG_PASSWORD=secret -- sprig-m
 | `--allowed-host` | `SPRIG_ALLOWED_HOSTS` | Extra host names the HTTP server answers to, comma-separated in the variable |
 | `--http-token` | `SPRIG_HTTP_TOKEN` | Bearer token that HTTP clients have to send |
 
-All tools only read, unless sprig-mcp is started with `--allow-writes`. That adds `set_log_level`, which changes log levels in the running application until it restarts, and `evict_cache`, which clears a cache. If the application uses Spring Security, the Actuator endpoints also need CSRF protection disabled for POST and DELETE requests.
+All tools only read, unless sprig-mcp is started with `--allow-writes`. That adds `set_log_level`, which changes log levels in the running application until it restarts, `evict_cache`, which clears a cache, and `refresh_config`, which makes an application with Spring Cloud read its configuration again. If the application uses Spring Security, the Actuator endpoints also need CSRF protection disabled for POST and DELETE requests.
 
 `vulnerabilities` is only offered with `--osv`, because it sends the names and versions of the libraries to [osv.dev](https://osv.dev). Libraries with the same group as the application are left out, as they are usually private.
 

@@ -169,7 +169,18 @@ impl Actuator {
     pub async fn post(&self, endpoint: &str, path: &[&str], body: &Value) -> Result<()> {
         let url = self.url(endpoint, path, &[])?;
         self.change(self.http.post(url.clone()).json(body), &url, endpoint)
+            .await?;
+        Ok(())
+    }
+
+    /// Triggers an operation that takes no input and returns its result.
+    pub async fn trigger(&self, endpoint: &str) -> Result<Value> {
+        let url = self.url(endpoint, &[], &[])?;
+        self.change(self.http.post(url.clone()), &url, endpoint)
+            .await?
+            .json()
             .await
+            .with_context(|| format!("{url} did not return JSON"))
     }
 
     pub async fn delete(
@@ -180,10 +191,11 @@ impl Actuator {
     ) -> Result<()> {
         let url = self.url(endpoint, path, query)?;
         self.change(self.http.delete(url.clone()), &url, endpoint)
-            .await
+            .await?;
+        Ok(())
     }
 
-    async fn change(&self, request: RequestBuilder, url: &Url, endpoint: &str) -> Result<()> {
+    async fn change(&self, request: RequestBuilder, url: &Url, endpoint: &str) -> Result<Response> {
         self.send(request, url, endpoint, self.timeout).await.map_err(|error| {
             if error.to_string().contains("need authentication") {
                 error.context(format!(
@@ -192,8 +204,7 @@ impl Actuator {
             } else {
                 error
             }
-        })?;
-        Ok(())
+        })
     }
 
     async fn send(

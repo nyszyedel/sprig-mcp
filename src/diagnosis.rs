@@ -8,7 +8,7 @@ use tokio::time::{Instant, sleep};
 
 use crate::{
     actuator::Actuator, breakers, certificates, config, exceptions, gateway, health, httpexchanges,
-    kafka, metrics, migrations, scheduledtasks, security, server::App, threaddump,
+    integration, kafka, metrics, migrations, scheduledtasks, security, server::App, threaddump,
 };
 
 const HEALTHY: &str = "No problems found.";
@@ -246,6 +246,7 @@ pub async fn run(actuator: &Actuator) -> Result<Report, String> {
         routes,
         circuit_breakers,
         consumers,
+        flows,
         log,
     ) = tokio::join!(
         threads(actuator),
@@ -264,6 +265,7 @@ pub async fn run(actuator: &Actuator) -> Result<Report, String> {
         gateway::fetch(actuator),
         breakers::fetch(actuator),
         kafka::problems(actuator),
+        actuator.get("integrationgraph"),
         logged_errors(actuator),
     );
     let check = |name, result: anyhow::Result<Value>, problems: fn(&Value) -> Vec<String>| Check {
@@ -333,6 +335,12 @@ pub async fn run(actuator: &Actuator) -> Result<Report, String> {
         checks.push(Check {
             name: "gateway routes",
             result: Ok(gateway::problems(&routes)),
+        });
+    }
+    if let Ok(flows) = flows {
+        checks.push(Check {
+            name: "integration flows",
+            result: Ok(integration::problems(&flows)),
         });
     }
     if let Some(problems) = consumers {

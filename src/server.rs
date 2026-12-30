@@ -19,8 +19,8 @@ use serde_json::Value;
 
 use crate::{
     actuator::Actuator, auditevents, beans, breakers, caches, conditions, config, configprops,
-    dependencies, diagnosis, exceptions, gateway, health, heap, httpexchanges, info, kafka,
-    logfile, loggers, mappings, memory, metrics, migrations, modules, osv, osv::Osv, pools,
+    dependencies, diagnosis, exceptions, gateway, health, heap, httpexchanges, info, integration,
+    kafka, logfile, loggers, mappings, memory, metrics, migrations, modules, osv, osv::Osv, pools,
     profile, quartz, request, scheduledtasks, security, sessions, snapshot::Snapshot, startup,
     threaddump, traffic,
 };
@@ -183,6 +183,14 @@ pub struct ModulesRequest {
 pub struct SessionsRequest {
     /// Exact name of the user, e.g. "alice".
     username: String,
+    /// Name of the application to inspect. Only needed when several are configured, see the server instructions.
+    app: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct IntegrationFlowsRequest {
+    /// Part of the name of an endpoint or channel, e.g. "orders". Without it, all endpoints are listed.
+    query: Option<String>,
     /// Name of the application to inspect. Only needed when several are configured, see the server instructions.
     app: Option<String>,
 }
@@ -731,6 +739,19 @@ impl Sprig {
             .await
             .map(|value| sessions::summarize(&value, &request.username))
             .map_err(|error| sessions_hint(format!("{error:#}")))
+    }
+
+    #[tool(
+        description = "Flows of Spring Integration: every endpoint with the channels it reads from and writes to, and how many messages it handled or failed. For messages that get lost between two steps. Needs spring-integration-core and @EnableIntegrationManagement for the numbers."
+    )]
+    async fn integration_flows(
+        &self,
+        Parameters(request): Parameters<IntegrationFlowsRequest>,
+    ) -> Result<String, String> {
+        self.fetch(request.app.clone(), "integrationgraph", |value| {
+            integration::summarize(value, request.query.as_deref())
+        })
+        .await
     }
 
     #[tool(

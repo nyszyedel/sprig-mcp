@@ -21,7 +21,7 @@ const SENSITIVE: [&str; 10] = [
 /// The field of the report, its title and the text for each entry.
 type Finding = (&'static str, &'static str, fn(&Value) -> String);
 
-const FINDINGS: [Finding; 10] = [
+const FINDINGS: [Finding; 11] = [
     ("shadowed", "Shadowed chains", shadowed_chain),
     ("shadowedRules", "Rules that never apply", shadowed_rule),
     (
@@ -38,6 +38,11 @@ const FINDINGS: [Finding; 10] = [
         "missingFrameOptions",
         "Pages that every website can frame",
         framed_pages,
+    ),
+    (
+        "sessionFixations",
+        "Sessions that keep their id after the login",
+        session_fixation,
     ),
     (
         "unhandledEndpoints",
@@ -460,6 +465,14 @@ fn open_write(entry: &Value) -> String {
     )
 }
 
+fn session_fixation(entry: &Value) -> String {
+    format!(
+        "{} for {} keeps the session id when a user logs in, so an attacker who planted the id before is logged in, too. Fix: remove sessionFixation().none()",
+        chain_of(entry),
+        text(&entry["chainMatcher"])
+    )
+}
+
 fn framed_pages(entry: &Value) -> String {
     format!(
         "{} for {} accepts the session of a logged-in user but lets every website show its pages in a frame, so an attacker can trick users into clicking on them. Fix: frameOptions.sameOrigin() instead of disable()",
@@ -777,6 +790,15 @@ mod tests {
             "Pages that every website can frame:\n  {}",
             problems[0]
         )));
+    }
+
+    #[test]
+    fn finds_sessions_that_keep_their_id() {
+        let report = json!({ "chains": [], "sessionFixations": [
+            { "chain": "webChain", "order": 1, "chainMatcher": "any request" }
+        ] });
+        let problems = problems(&report);
+        assert!(problems[0].starts_with("webChain for any request keeps the session id"));
     }
 
     #[test]

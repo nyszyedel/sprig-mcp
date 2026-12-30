@@ -35,6 +35,7 @@ A single binary, no JVM or Node.js needed.
 | `exceptions` | `/logfile` | Which exceptions occur, how often, and where in the code? |
 | `startup` | `/startup` | Why does the application start slowly, which beans take long to create? |
 | `dependencies` | `/sbom/application` | Which version of a library runs, and which dependency brings it in? |
+| `compare_mappings` | `/mappings` | Which HTTP endpoints does only one of two applications have? Only with several `--app` |
 | `compare_dependencies` | `/sbom/application` | Which library versions differ between two applications? Only with several `--app` |
 | `compare_security` | `/securityfilterchains` | Which endpoints are open or have other rules in one of two applications? Only with several `--app`, needs [spring-security-inspector](https://github.com/nyszyedel/spring-security-inspector) 1.0 |
 | `vulnerabilities` | `/sbom/application`, osv.dev | Which libraries have known CVEs and which version fixes them? Only with `--osv` |

@@ -269,6 +269,14 @@ pub struct CompareDependenciesRequest {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct CompareMappingsRequest {
+    /// Name of the application to compare with, see the server instructions.
+    other: String,
+    /// Name of the first application, the default one if absent.
+    app: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct CompareSecurityRequest {
     /// Name of the application to compare with, see the server instructions.
     other: String,
@@ -333,6 +341,7 @@ impl Sprig {
         }
         if apps.len() < 2 {
             tool_router.remove_route("compare_config");
+            tool_router.remove_route("compare_mappings");
             tool_router.remove_route("compare_dependencies");
             tool_router.remove_route("compare_security");
         }
@@ -464,6 +473,25 @@ impl Sprig {
         self.fetch(request.app, "securityfilterchains", security::summarize)
             .await
             .map_err(inspector_hint)
+    }
+
+    #[tool(
+        description = "HTTP endpoints that only one of two configured applications has, e.g. staging and production, to see what a release adds or removes."
+    )]
+    async fn compare_mappings(
+        &self,
+        Parameters(request): Parameters<CompareMappingsRequest>,
+    ) -> Result<String, String> {
+        let (left, right) = self.pair(request.app.as_deref(), &request.other)?;
+        let (left_mappings, right_mappings) = tokio::try_join!(
+            left.actuator.get("mappings"),
+            right.actuator.get("mappings")
+        )
+        .map_err(|error| format!("{error:#}"))?;
+        Ok(mappings::compare(
+            (&left.name, &left_mappings),
+            (&right.name, &right_mappings),
+        ))
     }
 
     #[tool(

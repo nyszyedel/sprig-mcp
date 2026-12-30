@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use serde_json::Value;
 
 const ACTUATOR_HANDLER: &str = "-> Actuator ";
@@ -18,6 +20,35 @@ pub fn summarize(mappings: &Value, filter: Option<&str>) -> String {
         return "No request mappings found.".to_owned();
     }
     lines.join("\n")
+}
+
+/// Endpoints that only one of two applications has, those of the Actuator aside.
+pub fn compare(left: (&str, &Value), right: (&str, &Value)) -> String {
+    let [ours, theirs] = [left.1, right.1].map(|mappings| {
+        all(mappings)
+            .filter_map(describe)
+            .filter(|line| !line.contains(ACTUATOR_HANDLER))
+            .collect::<BTreeSet<_>>()
+    });
+    let sections: Vec<String> = [
+        (left.0, ours.difference(&theirs)),
+        (right.0, theirs.difference(&ours)),
+    ]
+    .into_iter()
+    .filter_map(|(name, lines)| {
+        let lines: Vec<String> = lines.map(|line| format!("  {line}")).collect();
+        (!lines.is_empty()).then(|| format!("Only in {name}:\n{}", lines.join("\n")))
+    })
+    .collect();
+    if sections.is_empty() {
+        return format!(
+            "{} and {} have the same {} endpoints.",
+            left.0,
+            right.0,
+            ours.len()
+        );
+    }
+    sections.join("\n")
 }
 
 /// Mappings of Spring MVC and WebFlux.
@@ -228,5 +259,29 @@ mod tests {
                 ("consumes", vec!["!application/json".to_owned()])
             ]
         );
+    }
+
+    #[test]
+    fn compares_endpoints() {
+        let mappings = |handlers: &[&str]| {
+            let mappings: Vec<Value> = handlers
+                .iter()
+                .map(|handler| json!({ "handler": handler, "predicate": "{GET [/orders]}" }))
+                .collect();
+            json!({ "contexts": { "app": { "mappings": { "dispatcherServlets": { "dispatcherServlet": mappings } } } } })
+        };
+        let before = mappings(&["Orders#all", "Orders#one"]);
+        let now = mappings(&["Orders#all", "Orders#page"]);
+        assert_eq!(
+            compare(("before", &before), ("now", &before)),
+            "before and now have the same 2 endpoints."
+        );
+        let changes = compare(("before", &before), ("now", &now));
+        assert!(changes.starts_with("Only in before:\n  "), "{changes}");
+        assert!(
+            changes.contains("Orders#one\nOnly in now:\n  "),
+            "{changes}"
+        );
+        assert!(changes.ends_with("Orders#page"), "{changes}");
     }
 }

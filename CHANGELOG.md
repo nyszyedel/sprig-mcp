@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `connection_pools` tool for HikariCP: connections in use, waiting threads, timeouts and how long connections are held
 - `--ignore` leaves known problems out of `--diagnose`, so a pipeline only fails because of new ones
 - `--format json` prints a diagnosis for scripts, `--format github` as annotations of a workflow run
 

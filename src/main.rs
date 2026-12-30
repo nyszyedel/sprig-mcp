@@ -25,6 +25,7 @@ mod mappings;
 mod metrics;
 mod migrations;
 mod osv;
+mod pools;
 mod profile;
 mod prometheus;
 mod prompts;

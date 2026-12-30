@@ -20,7 +20,7 @@ use serde_json::Value;
 use crate::{
     actuator::Actuator, auditevents, beans, breakers, caches, conditions, config, configprops,
     dependencies, diagnosis, exceptions, gateway, health, heap, httpexchanges, info, logfile,
-    loggers, mappings, metrics, migrations, osv, osv::Osv, profile, quartz, request,
+    loggers, mappings, metrics, migrations, osv, osv::Osv, pools, profile, quartz, request,
     scheduledtasks, security, startup, threaddump, traffic,
 };
 
@@ -581,6 +581,16 @@ impl Sprig {
         traffic::report(actuator, metric, request.query.as_deref())
             .await
             .map_err(|error| format!("{error:#}"))
+    }
+
+    #[tool(
+        description = "Database connection pools (HikariCP): connections in use and idle, threads that wait for one, timeouts and how long connections are held. For errors like 'Connection is not available, request timed out'."
+    )]
+    async fn connection_pools(
+        &self,
+        Parameters(request): Parameters<AppRequest>,
+    ) -> Result<String, String> {
+        pools::report(self.actuator(request.app.as_deref())?).await
     }
 
     #[tool(

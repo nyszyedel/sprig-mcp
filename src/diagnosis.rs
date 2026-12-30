@@ -457,7 +457,7 @@ async fn connections(actuator: &Actuator) -> Result<Vec<String>, String> {
     );
     let mut problems = positive(
         waiting?,
-        "threads wait for a database connection, see metrics hikaricp.connections.active and thread_dump",
+        "threads wait for a database connection, see connection_pools and thread_dump",
     );
     problems.extend(positive(
         timeouts.unwrap_or_default(),
@@ -610,7 +610,7 @@ mod tests {
             "5 problems found:\n\
              - health: db is DOWN\n\
              - heap: 95 % of the maximum heap is used, see metrics jvm.memory.used and jvm.gc.pause\n\
-             - database connections: 4 threads wait for a database connection, see metrics hikaricp.connections.active and thread_dump\n\
+             - database connections: 4 threads wait for a database connection, see connection_pools and thread_dump\n\
              - database connections: 2 times no database connection was free in time since the start, the pool is too small or connections are held too long\n\
              - open files: 900 of 1024 possible files and sockets are open, look for ones that are not closed\n\
              Checked: health, heap, database connections, open files.\n\

@@ -19,6 +19,7 @@ A single binary, no JVM or Node.js needed.
 | `mappings` | `/mappings` | Which HTTP endpoints exist and which controller method handles them? |
 | `beans` | `/beans` | Which beans match a name or class, what do they depend on and who uses them? |
 | `config` | `/env` | Which value does a property have, where does it come from and what does it override? What is the default if nothing sets it? |
+| `changes` | `/info`, `/mappings`, `/env`, `/sbom/application`, `/securityfilterchains` | What did a restart or deployment change? Call it before and after |
 | `compare_config` | `/env` | Which properties differ between two applications, e.g. staging and production? Only with several `--app` |
 | `conditions` | `/conditions` | Why is an auto-configuration or bean method active or not? |
 | `metrics` | `/metrics` or `/prometheus` | Which metrics exist, what are their current values and how fast do they change? |

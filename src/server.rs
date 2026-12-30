@@ -21,7 +21,7 @@ use crate::{
     actuator::Actuator, auditevents, beans, breakers, caches, conditions, config, configprops,
     dependencies, diagnosis, exceptions, gateway, health, heap, httpexchanges, info, kafka,
     logfile, loggers, mappings, memory, metrics, migrations, osv, osv::Osv, pools, profile, quartz,
-    request, scheduledtasks, security, startup, threaddump, traffic,
+    request, scheduledtasks, security, snapshot::Snapshot, startup, threaddump, traffic,
 };
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -277,6 +277,14 @@ pub struct CompareMappingsRequest {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct ChangesRequest {
+    /// true to forget the remembered state and remember the current one instead.
+    restart: Option<bool>,
+    /// Name of the application to inspect. Only needed when several are configured, see the server instructions.
+    app: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct CompareSecurityRequest {
     /// Name of the application to compare with, see the server instructions.
     other: String,
@@ -301,6 +309,8 @@ pub struct Sprig {
     prompt_router: PromptRouter<Self>,
     /// The latest heap histogram of each application.
     heaps: Arc<Mutex<HashMap<String, heap::Snapshot>>>,
+    /// The first state of each application that `changes` saw.
+    snapshots: Arc<Mutex<HashMap<String, Snapshot>>>,
     osv: Osv,
 }
 
@@ -350,6 +360,7 @@ impl Sprig {
             tool_router,
             prompt_router,
             heaps: Arc::default(),
+            snapshots: Arc::default(),
             osv: Osv::new(osv::URL),
         }
     }
@@ -473,6 +484,33 @@ impl Sprig {
         self.fetch(request.app, "securityfilterchains", security::summarize)
             .await
             .map_err(inspector_hint)
+    }
+
+    #[tool(
+        description = "What changed in the running application: version, endpoints, security rules, configuration and libraries. The first call remembers the state, later calls compare with it. Call it before you change code or configuration and again after the restart, to check that exactly the intended things changed."
+    )]
+    async fn changes(
+        &self,
+        Parameters(request): Parameters<ChangesRequest>,
+    ) -> Result<String, String> {
+        let app = select(&self.apps, request.app.as_deref())?;
+        let current = Snapshot::take(&app.actuator)
+            .await
+            .map_err(|error| format!("{error:#}"))?;
+        let mut snapshots = self
+            .snapshots
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        match snapshots.get(&app.name) {
+            Some(before) if !request.restart.unwrap_or_default() => Ok(before.changes(&current)),
+            _ => {
+                snapshots.insert(app.name.clone(), current);
+                Ok(
+                    "Remembered the current state. Call this tool again after the change."
+                        .to_owned(),
+                )
+            }
+        }
     }
 
     #[tool(
@@ -1429,6 +1467,29 @@ mod tests {
                 .tool_router
                 .has_route("heap_histogram")
         );
+    }
+
+    #[tokio::test]
+    async fn compares_with_the_first_state_it_saw() {
+        let server = wiremock::MockServer::start().await;
+        let info = |version: &str| {
+            let body = serde_json::json!({ "build": { "version": version } });
+            wiremock::Mock::given(wiremock::matchers::path("/actuator/info"))
+                .respond_with(wiremock::ResponseTemplate::new(200).set_body_json(body))
+        };
+        let sprig = sprig_for(&server).await;
+        let changes = async |restart| {
+            let request = ChangesRequest { restart, app: None };
+            sprig.changes(Parameters(request)).await.unwrap()
+        };
+        info("1.0").up_to_n_times(1).mount(&server).await;
+        info("1.1").mount(&server).await;
+        assert!(changes(None).await.starts_with("Remembered"));
+        for _ in 0..2 {
+            assert!(changes(None).await.contains("+ build.version: 1.1"));
+        }
+        assert!(changes(Some(true)).await.starts_with("Remembered"));
+        assert!(changes(None).await.starts_with("Nothing changed"));
     }
 
     #[tokio::test]

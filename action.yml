@@ -18,6 +18,8 @@ inputs:
     description: User name for the Actuator endpoints
   password:
     description: Password for the Actuator endpoints
+  ignore:
+    description: Texts of known problems to leave out, one per line. Needs version 0.9.0
   version:
     description: Version of sprig-mcp, e.g. 0.8.0
     default: latest
@@ -30,6 +32,7 @@ runs:
         VERSION: ${{ inputs.version }}
         URL: ${{ inputs.url }}
         WAIT: ${{ inputs.wait }}
+        SPRIG_IGNORE: ${{ inputs.ignore }}
         SPRIG_TOKEN: ${{ inputs.token }}
         SPRIG_USERNAME: ${{ inputs.username }}
         SPRIG_PASSWORD: ${{ inputs.password }}

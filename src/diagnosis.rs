@@ -1,6 +1,7 @@
-use std::time::Duration;
+use std::{fmt, time::Duration};
 
 use anyhow::bail;
+use serde::Serialize;
 use serde_json::Value;
 use tokio::time::{Instant, sleep};
 
@@ -25,6 +26,63 @@ struct Check {
     result: Result<Vec<String>, String>,
 }
 
+#[derive(Debug, PartialEq, Serialize)]
+struct Problem {
+    check: &'static str,
+    problem: String,
+}
+
+/// What the diagnosis of one application found.
+#[derive(Debug, Default, Serialize)]
+pub struct Report {
+    problems: Vec<Problem>,
+    checked: Vec<&'static str>,
+    not_checked: Vec<&'static str>,
+}
+
+impl Report {
+    fn of(checks: Vec<Check>) -> Self {
+        let mut report = Self::default();
+        for check in checks {
+            match check.result {
+                Ok(problems) => {
+                    report.checked.push(check.name);
+                    report
+                        .problems
+                        .extend(problems.into_iter().map(|problem| Problem {
+                            check: check.name,
+                            problem,
+                        }));
+                }
+                Err(_) => report.not_checked.push(check.name),
+            }
+        }
+        report
+    }
+}
+
+impl fmt::Display for Report {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.problems.len() {
+            0 => writeln!(formatter, "{HEALTHY}")?,
+            1 => writeln!(formatter, "1 problem found:")?,
+            count => writeln!(formatter, "{count} problems found:")?,
+        }
+        for Problem { check, problem } in &self.problems {
+            writeln!(formatter, "- {check}: {problem}")?;
+        }
+        write!(formatter, "Checked: {}.", self.checked.join(", "))?;
+        if !self.not_checked.is_empty() {
+            write!(
+                formatter,
+                "\nNot checked, the application does not have it, expose it or show its values: {}.",
+                self.not_checked.join(", ")
+            )?;
+        }
+        Ok(())
+    }
+}
+
 /// Prints the problems of each application, for scripts that check a deployment. All applications share the time to wait.
 pub async fn print(apps: &[App], wait: Duration) -> anyhow::Result<()> {
     let deadline = Instant::now() + wait;
@@ -34,10 +92,16 @@ pub async fn print(apps: &[App], wait: Duration) -> anyhow::Result<()> {
     let mut unhealthy = Vec::new();
     for app in apps {
         println!("{} ({})", app.name, app.url);
-        let report = run(&app.actuator).await.unwrap_or_else(|error| error);
-        println!("{report}\n");
-        if !report.starts_with(HEALTHY) {
+        let report = run(&app.actuator).await;
+        if !report
+            .as_ref()
+            .is_ok_and(|report| report.problems.is_empty())
+        {
             unhealthy.push(app.name.as_str());
+        }
+        match report {
+            Ok(report) => println!("{report}\n"),
+            Err(error) => println!("{error}\n"),
         }
     }
     if !unhealthy.is_empty() {
@@ -59,7 +123,7 @@ async fn wait_until_up(actuator: &Actuator, deadline: Instant) {
     }
 }
 
-pub async fn run(actuator: &Actuator) -> Result<String, String> {
+pub async fn run(actuator: &Actuator) -> Result<Report, String> {
     let health = actuator.get("health").await;
     if let Err(error) = &health
         && !error.to_string().contains("returned 404")
@@ -183,41 +247,7 @@ pub async fn run(actuator: &Actuator) -> Result<String, String> {
             result: Ok(breakers::problems(&circuit_breakers, &events)),
         });
     }
-    Ok(report(&checks))
-}
-
-fn report(checks: &[Check]) -> String {
-    let problems: Vec<String> = checks
-        .iter()
-        .flat_map(|check| {
-            let problems = check.result.as_deref().unwrap_or_default();
-            problems
-                .iter()
-                .map(|problem| format!("- {}: {problem}", check.name))
-        })
-        .collect();
-    let names = |available: bool| {
-        checks
-            .iter()
-            .filter(|check| check.result.is_ok() == available)
-            .map(|check| check.name)
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
-    let mut lines = vec![match problems.len() {
-        0 => HEALTHY.to_owned(),
-        1 => "1 problem found:".to_owned(),
-        count => format!("{count} problems found:"),
-    }];
-    lines.extend(problems);
-    lines.push(format!("Checked: {}.", names(true)));
-    let missing = names(false);
-    if !missing.is_empty() {
-        lines.push(format!(
-            "Not checked, the application does not have it, expose it or show its values: {missing}."
-        ));
-    }
-    lines.join("\n")
+    Ok(Report::of(checks))
 }
 
 async fn threads(actuator: &Actuator) -> Result<Vec<String>, String> {
@@ -424,7 +454,9 @@ mod tests {
 
     async fn diagnose(server: &MockServer) -> Result<String, String> {
         let url = format!("{}/actuator", server.uri());
-        run(&Actuator::new(&url, Auth::None).unwrap()).await
+        run(&Actuator::new(&url, Auth::None).unwrap())
+            .await
+            .map(|report| report.to_string())
     }
 
     async fn waited(server: &MockServer, seconds: u64) -> Duration {

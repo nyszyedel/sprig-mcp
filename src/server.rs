@@ -344,7 +344,9 @@ impl Sprig {
         &self,
         Parameters(request): Parameters<AppRequest>,
     ) -> Result<String, String> {
-        diagnosis::run(self.actuator(request.app.as_deref())?).await
+        diagnosis::run(self.actuator(request.app.as_deref())?)
+            .await
+            .map(|report| report.to_string())
     }
 
     #[tool(

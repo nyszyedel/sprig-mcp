@@ -128,6 +128,16 @@ struct Args {
     #[arg(long, value_name = "SECONDS", requires = "diagnose")]
     wait: Option<u64>,
 
+    /// Text of a known problem that --diagnose leaves out, repeatable, e.g. --ignore "mail is DOWN".
+    #[arg(
+        long,
+        env = "SPRIG_IGNORE",
+        value_name = "TEXT",
+        value_delimiter = '\n',
+        value_parser = NonEmptyStringValueParser::new()
+    )]
+    ignore: Vec<String>,
+
     /// Allow tools that change the running application: set_log_level and evict_cache.
     #[arg(long)]
     allow_writes: bool,
@@ -260,12 +270,13 @@ async fn main() -> Result<()> {
     let only_check = args.check;
     let only_diagnose = args.diagnose;
     let wait = Duration::from_secs(args.wait.unwrap_or_default());
+    let known = args.ignore.clone();
     let apps = args.apps()?;
     if only_check {
         return check::run(&apps).await;
     }
     if only_diagnose {
-        return diagnosis::print(&apps, wait).await;
+        return diagnosis::print(&apps, wait, &known).await;
     }
     let sprig = Sprig::new(apps, permissions);
     match http {
@@ -376,6 +387,13 @@ mod tests {
         assert!(Args::try_parse_from(["sprig-mcp", "--wait=60"]).is_err());
         let args = Args::try_parse_from(["sprig-mcp", "--diagnose", "--wait=60"]).unwrap();
         assert_eq!(args.wait, Some(60));
+    }
+
+    #[test]
+    fn rejects_an_empty_text_to_ignore() {
+        assert!(Args::try_parse_from(["sprig-mcp", "--diagnose", "--ignore="]).is_err());
+        let args = Args::try_parse_from(["sprig-mcp", "--ignore=mail, SMTP", "--ignore=heap"]);
+        assert_eq!(args.unwrap().ignore, ["mail, SMTP", "heap"]);
     }
 
     #[test]

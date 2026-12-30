@@ -128,6 +128,8 @@ sprig-mcp --check --url http://localhost:8080/actuator
 sprig-mcp --diagnose --url https://staging.example.com/actuator
 ```
 
+A problem that you know and accept does not have to fail the pipeline. Leave it out with a part of its text, as often as you need: `--ignore "mail is DOWN"`.
+
 Right after a deployment add `--wait 120` to give the application up to two minutes to start.
 
 In GitHub Actions, from version 0.8.0 on:
@@ -251,6 +253,7 @@ claude mcp add sprig -e SPRIG_USERNAME=admin -e SPRIG_PASSWORD=secret -- sprig-m
 | `--config` | `SPRIG_CONFIG` | TOML file with the applications and their credentials |
 | `--ca-cert` | `SPRIG_CA_CERT` | PEM file with the certificate of a private CA. Certificates the operating system trusts work without it |
 | `--timeout` | `SPRIG_TIMEOUT` | Seconds to wait for an answer of the application, 30 by default |
+| `--ignore` | `SPRIG_IGNORE` | Text of a known problem that `--diagnose` leaves out, one per line in the variable |
 | `--http` | `SPRIG_HTTP` | Serve MCP over streamable HTTP on this address |
 | `--allowed-host` | `SPRIG_ALLOWED_HOSTS` | Extra host names the HTTP server answers to, comma-separated in the variable |
 | `--http-token` | `SPRIG_HTTP_TOKEN` | Bearer token that HTTP clients have to send |

@@ -36,6 +36,8 @@ struct Problem {
 #[derive(Debug, Default, Serialize)]
 pub struct Report {
     problems: Vec<Problem>,
+    /// How many problems were left out because they are known.
+    ignored: usize,
     checked: Vec<&'static str>,
     not_checked: Vec<&'static str>,
 }
@@ -59,6 +61,17 @@ impl Report {
         }
         report
     }
+
+    /// Leaves out the problems whose line contains one of the texts, ignoring case.
+    fn ignoring(mut self, known: &[String]) -> Self {
+        let before = self.problems.len();
+        self.problems.retain(|Problem { check, problem }| {
+            let line = format!("{check}: {problem}").to_lowercase();
+            !known.iter().any(|text| line.contains(&text.to_lowercase()))
+        });
+        self.ignored = before - self.problems.len();
+        self
+    }
 }
 
 impl fmt::Display for Report {
@@ -70,6 +83,9 @@ impl fmt::Display for Report {
         }
         for Problem { check, problem } in &self.problems {
             writeln!(formatter, "- {check}: {problem}")?;
+        }
+        if self.ignored > 0 {
+            writeln!(formatter, "Ignored, because known: {}.", self.ignored)?;
         }
         write!(formatter, "Checked: {}.", self.checked.join(", "))?;
         if !self.not_checked.is_empty() {
@@ -84,7 +100,7 @@ impl fmt::Display for Report {
 }
 
 /// Prints the problems of each application, for scripts that check a deployment. All applications share the time to wait.
-pub async fn print(apps: &[App], wait: Duration) -> anyhow::Result<()> {
+pub async fn print(apps: &[App], wait: Duration, known: &[String]) -> anyhow::Result<()> {
     let deadline = Instant::now() + wait;
     for app in apps {
         wait_until_up(&app.actuator, deadline).await;
@@ -92,7 +108,9 @@ pub async fn print(apps: &[App], wait: Duration) -> anyhow::Result<()> {
     let mut unhealthy = Vec::new();
     for app in apps {
         println!("{} ({})", app.name, app.url);
-        let report = run(&app.actuator).await;
+        let report = run(&app.actuator)
+            .await
+            .map(|report| report.ignoring(known));
         if !report
             .as_ref()
             .is_ok_and(|report| report.problems.is_empty())
@@ -595,11 +613,34 @@ mod tests {
                 url,
             }
         };
-        assert!(print(&[app("orders", &up)], Duration::ZERO).await.is_ok());
-        let error = print(&[app("orders", &up), app("billing", &down)], Duration::ZERO)
-            .await
-            .unwrap_err();
+        assert!(
+            print(&[app("orders", &up)], Duration::ZERO, &[])
+                .await
+                .is_ok()
+        );
+        let error = print(
+            &[app("orders", &up), app("billing", &down)],
+            Duration::ZERO,
+            &[],
+        )
+        .await
+        .unwrap_err();
         assert_eq!(error.to_string(), "problems in billing");
+    }
+
+    #[test]
+    fn leaves_out_known_problems() {
+        let report = || {
+            Report::of(vec![Check {
+                name: "health",
+                result: Ok(vec!["db is DOWN".to_owned(), "mail is DOWN".to_owned()]),
+            }])
+        };
+        assert_eq!(
+            report().ignoring(&["health: MAIL".to_owned()]).to_string(),
+            "1 problem found:\n- health: db is DOWN\nIgnored, because known: 1.\nChecked: health."
+        );
+        assert_eq!(report().ignoring(&["heap".to_owned()]).problems.len(), 2);
     }
 
     #[tokio::test]

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `--ignore` leaves known problems out of `--diagnose`, so a pipeline only fails because of new ones
+
 ## 0.8.0
 
 - `circuit_breakers` tool for Resilience4j: which circuit breaker rejects calls, since when and because of which error. `diagnose` reports open ones, also if `health` says UP

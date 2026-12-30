@@ -53,6 +53,7 @@ use rmcp::{ServiceExt, transport::stdio};
 
 use crate::{
     actuator::{Actuator, Auth},
+    diagnosis::Format,
     server::{App, Permissions, Sprig},
 };
 
@@ -133,10 +134,13 @@ struct Args {
         long,
         env = "SPRIG_IGNORE",
         value_name = "TEXT",
-        value_delimiter = '\n',
-        value_parser = NonEmptyStringValueParser::new()
+        value_delimiter = '\n'
     )]
     ignore: Vec<String>,
+
+    /// How --diagnose prints the problems.
+    #[arg(long, value_enum, default_value_t, requires = "diagnose")]
+    format: Format,
 
     /// Allow tools that change the running application: set_log_level and evict_cache.
     #[arg(long)]
@@ -181,6 +185,15 @@ impl Args {
             bail!("--allow-writes on an address other than localhost needs --http-token");
         }
         Ok(())
+    }
+
+    /// A list in YAML ends with an empty line, which every problem would contain.
+    fn known_problems(&self) -> Vec<String> {
+        let texts = self.ignore.iter().map(|text| text.trim());
+        texts
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned)
+            .collect()
     }
 
     fn apps(self) -> Result<Vec<App>> {
@@ -270,13 +283,14 @@ async fn main() -> Result<()> {
     let only_check = args.check;
     let only_diagnose = args.diagnose;
     let wait = Duration::from_secs(args.wait.unwrap_or_default());
-    let known = args.ignore.clone();
+    let known = args.known_problems();
+    let format = args.format;
     let apps = args.apps()?;
     if only_check {
         return check::run(&apps).await;
     }
     if only_diagnose {
-        return diagnosis::print(&apps, wait, &known).await;
+        return diagnosis::print(&apps, wait, &known, format).await;
     }
     let sprig = Sprig::new(apps, permissions);
     match http {
@@ -390,10 +404,9 @@ mod tests {
     }
 
     #[test]
-    fn rejects_an_empty_text_to_ignore() {
-        assert!(Args::try_parse_from(["sprig-mcp", "--diagnose", "--ignore="]).is_err());
-        let args = Args::try_parse_from(["sprig-mcp", "--ignore=mail, SMTP", "--ignore=heap"]);
-        assert_eq!(args.unwrap().ignore, ["mail, SMTP", "heap"]);
+    fn skips_empty_lines_in_known_problems() {
+        let args = Args::try_parse_from(["sprig-mcp", "--ignore=mail, SMTP\n heap\n", "--ignore="]);
+        assert_eq!(args.unwrap().known_problems(), ["mail, SMTP", "heap"]);
     }
 
     #[test]

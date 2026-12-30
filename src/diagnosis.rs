@@ -1,6 +1,7 @@
 use std::{fmt, time::Duration};
 
 use anyhow::bail;
+use clap::ValueEnum;
 use serde::Serialize;
 use serde_json::Value;
 use tokio::time::{Instant, sleep};
@@ -99,33 +100,107 @@ impl fmt::Display for Report {
     }
 }
 
+/// How `--diagnose` prints what it found.
+#[derive(Debug, Default, Clone, Copy, PartialEq, ValueEnum)]
+pub enum Format {
+    /// For people.
+    #[default]
+    Text,
+    /// For scripts.
+    Json,
+    /// Annotations that GitHub shows on the page of a workflow run.
+    Github,
+}
+
+/// The diagnosis of an application, or why there is none.
+#[derive(Serialize)]
+struct Diagnosis<'a> {
+    app: &'a str,
+    url: &'a str,
+    #[serde(flatten)]
+    report: Option<Report>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+}
+
+impl Diagnosis<'_> {
+    fn is_healthy(&self) -> bool {
+        self.report
+            .as_ref()
+            .is_some_and(|report| report.problems.is_empty())
+    }
+
+    fn text(&self) -> String {
+        let result = match (&self.report, &self.error) {
+            (Some(report), _) => report.to_string(),
+            (None, error) => error.clone().unwrap_or_default(),
+        };
+        format!("{} ({})\n{result}\n", self.app, self.url)
+    }
+
+    fn annotations(&self) -> Vec<String> {
+        let problems = self.report.iter().flat_map(|report| &report.problems);
+        problems
+            .map(|Problem { check, problem }| format!("{check}: {problem}"))
+            .chain(self.error.clone())
+            .map(|text| {
+                // https://docs.github.com/actions/reference/workflow-commands-for-github-actions
+                let text = text
+                    .replace('%', "%25")
+                    .replace('\r', "%0D")
+                    .replace('\n', "%0A");
+                format!("::error title={}::{text}", self.app)
+            })
+            .collect()
+    }
+}
+
 /// Prints the problems of each application, for scripts that check a deployment. All applications share the time to wait.
-pub async fn print(apps: &[App], wait: Duration, known: &[String]) -> anyhow::Result<()> {
+pub async fn print(
+    apps: &[App],
+    wait: Duration,
+    known: &[String],
+    format: Format,
+) -> anyhow::Result<()> {
     let deadline = Instant::now() + wait;
     for app in apps {
         wait_until_up(&app.actuator, deadline).await;
     }
-    let mut unhealthy = Vec::new();
+    let mut diagnoses = Vec::new();
     for app in apps {
-        println!("{} ({})", app.name, app.url);
-        let report = run(&app.actuator)
-            .await
-            .map(|report| report.ignoring(known));
-        if !report
-            .as_ref()
-            .is_ok_and(|report| report.problems.is_empty())
-        {
-            unhealthy.push(app.name.as_str());
-        }
-        match report {
-            Ok(report) => println!("{report}\n"),
-            Err(error) => println!("{error}\n"),
-        }
+        let (report, error) = match run(&app.actuator).await {
+            Ok(report) => (Some(report.ignoring(known)), None),
+            Err(error) => (None, Some(error)),
+        };
+        diagnoses.push(Diagnosis {
+            app: &app.name,
+            url: &app.url,
+            report,
+            error,
+        });
     }
+    println!("{}", output(&diagnoses, format)?);
+    let unhealthy: Vec<&str> = diagnoses
+        .iter()
+        .filter(|diagnosis| !diagnosis.is_healthy())
+        .map(|diagnosis| diagnosis.app)
+        .collect();
     if !unhealthy.is_empty() {
         bail!("problems in {}", unhealthy.join(", "));
     }
     Ok(())
+}
+
+fn output(diagnoses: &[Diagnosis], format: Format) -> anyhow::Result<String> {
+    let texts = diagnoses.iter().map(Diagnosis::text);
+    Ok(match format {
+        Format::Text => texts.collect::<Vec<_>>().join("\n"),
+        Format::Json => serde_json::to_string_pretty(diagnoses)?,
+        Format::Github => texts
+            .chain(diagnoses.iter().flat_map(Diagnosis::annotations))
+            .collect::<Vec<_>>()
+            .join("\n"),
+    })
 }
 
 /// Gives up at the deadline without an error, the report says then what is wrong.
@@ -614,7 +689,7 @@ mod tests {
             }
         };
         assert!(
-            print(&[app("orders", &up)], Duration::ZERO, &[])
+            print(&[app("orders", &up)], Duration::ZERO, &[], Format::Text)
                 .await
                 .is_ok()
         );
@@ -622,10 +697,47 @@ mod tests {
             &[app("orders", &up), app("billing", &down)],
             Duration::ZERO,
             &[],
+            Format::Text,
         )
         .await
         .unwrap_err();
         assert_eq!(error.to_string(), "problems in billing");
+    }
+
+    #[test]
+    fn prints_reports_for_scripts_and_github() {
+        let diagnosis = |report, error: Option<&str>| Diagnosis {
+            app: "orders",
+            url: "http://localhost/actuator",
+            report,
+            error: error.map(str::to_owned),
+        };
+        let report = Report::of(vec![Check {
+            name: "heap",
+            result: Ok(vec!["95 % used".to_owned()]),
+        }]);
+        let diagnoses = [
+            diagnosis(Some(report), None),
+            diagnosis(None, Some("cannot\nreach")),
+        ];
+        let json: Value = serde_json::from_str(&output(&diagnoses, Format::Json).unwrap()).unwrap();
+        assert_eq!(
+            json,
+            json!([
+                {
+                    "app": "orders",
+                    "url": "http://localhost/actuator",
+                    "problems": [{ "check": "heap", "problem": "95 % used" }],
+                    "ignored": 0,
+                    "checked": ["heap"],
+                    "not_checked": []
+                },
+                { "app": "orders", "url": "http://localhost/actuator", "error": "cannot\nreach" }
+            ])
+        );
+        assert!(output(&diagnoses, Format::Github).unwrap().ends_with(
+            "\n::error title=orders::heap: 95 %25 used\n::error title=orders::cannot%0Areach"
+        ));
     }
 
     #[test]

@@ -11,6 +11,8 @@ pub fn summarize(tasks: &Value, query: Option<&str>) -> String {
         let mut line = format!("{target}: {}", schedule(kind, task));
         if let Some(time) = task["nextExecution"]["time"].as_str() {
             line.push_str(&format!(", next run {time}"));
+        } else if waits(tasks, task) {
+            line.push_str(", due but waits for a free thread");
         }
         if let Some(last) = last_execution(&task["lastExecution"]) {
             line.push_str(&format!(", {last}"));
@@ -81,6 +83,63 @@ fn millis(value: &Value) -> String {
     }
 }
 
+fn is_running(task: &Value) -> bool {
+    task["lastExecution"]["status"] == "STARTED"
+}
+
+/// Spring Boot names no next execution for a task that should have started already. Before version 3.4 it names none
+/// at all, but then it does not tell that a task is running either.
+fn waits(tasks: &Value, task: &Value) -> bool {
+    !is_running(task)
+        && task["nextExecution"].is_null()
+        && all(tasks).any(|(_, other)| is_running(other))
+}
+
+fn target(task: &Value) -> &str {
+    task["runnable"]["target"].as_str().unwrap_or("?")
+}
+
+fn waiting(tasks: &Value) -> Vec<&str> {
+    all(tasks)
+        .filter(|(_, task)| waits(tasks, task))
+        .map(|(_, task)| target(task))
+        .collect()
+}
+
+pub fn has_waiting(tasks: &Value) -> bool {
+    !waiting(tasks).is_empty()
+}
+
+/// Tasks that wait in two answers, while the same run of another task occupies the thread.
+pub fn starved(first: &Value, second: &Value) -> Option<String> {
+    let before = waiting(first);
+    let waiting: Vec<&str> = waiting(second)
+        .into_iter()
+        .filter(|name| before.contains(name))
+        .collect();
+    let running: Vec<String> = all(second)
+        .filter(|(_, task)| is_running(task))
+        .filter(|(_, task)| {
+            all(first).any(|(_, earlier)| {
+                target(earlier) == target(task) && earlier["lastExecution"] == task["lastExecution"]
+            })
+        })
+        .map(|(_, task)| {
+            let since = task["lastExecution"]["time"].as_str().unwrap_or("?");
+            format!("{} (since {since})", target(task))
+        })
+        .collect();
+    if waiting.is_empty() || running.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "{} should run but {} for a thread that {} occupies. See thread_dump if it hangs. By default all @Scheduled methods share one thread, spring.task.scheduling.pool.size adds more",
+        waiting.join(", "),
+        if waiting.len() == 1 { "waits" } else { "wait" },
+        running.join(", ")
+    ))
+}
+
 /// Tasks whose last run failed.
 pub fn problems(tasks: &Value) -> Vec<String> {
     all(tasks)
@@ -128,6 +187,46 @@ mod tests {
                 "trigger": "com.example.BusinessHoursTrigger@1f2e3d"
             }]
         })
+    }
+
+    /// As Spring Boot 4.2 answers while one task hangs.
+    fn blocked(since: &str) -> Value {
+        json!({
+            "cron": [{
+                "runnable": { "target": "demo.Reports.cron" },
+                "expression": "*/2 * * * * *",
+                "lastExecution": { "status": "SUCCESS", "time": "2027-01-01T20:07:00Z" }
+            }],
+            "fixedDelay": [{
+                "runnable": { "target": "demo.Sync.hang" },
+                "initialDelay": 0,
+                "interval": 5000,
+                "lastExecution": { "status": "STARTED", "time": since }
+            }]
+        })
+    }
+
+    #[test]
+    fn finds_tasks_that_wait_for_a_thread() {
+        let tasks = blocked("2027-01-01T20:07:01Z");
+        assert!(
+            summarize(&tasks, Some("cron")).contains(", due but waits for a free thread, last run")
+        );
+        let problem = starved(&tasks, &tasks).unwrap();
+        assert!(problem.starts_with("demo.Reports.cron should run but waits for a thread that demo.Sync.hang (since 2027-01-01T20:07:01Z) occupies."));
+    }
+
+    #[test]
+    fn ignores_tasks_that_only_wait_for_a_moment() {
+        let (first, second) = (
+            blocked("2027-01-01T20:07:01Z"),
+            blocked("2027-01-01T20:07:02Z"),
+        );
+        assert_eq!(starved(&first, &second), None);
+        assert!(!has_waiting(&json!({ "cron": [{
+            "runnable": { "target": "demo.Old.task" },
+            "expression": "0 0 2 * * *"
+        }] })));
     }
 
     #[test]

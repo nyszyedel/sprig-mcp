@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `thread_pools` tool: busy threads of Tomcat or Jetty and of each executor, tasks that wait and why a pool does not grow
+- `diagnose` reports scheduled tasks that cannot start because another one occupies the only thread, `scheduled_tasks` marks them
 - `security` and `diagnose` report JWT decoders that accept tokens for other applications, needs the next version of spring-security-inspector
 
 ## 2.0.0

@@ -20,6 +20,8 @@ const GC_LIMIT: f64 = 0.2;
 const QUEUE_LIMIT: f64 = 100.0;
 const BETWEEN_TRIES: Duration = Duration::from_secs(2);
 const BETWEEN_DUMPS: Duration = Duration::from_millis(500);
+/// A task may keep others waiting for a moment.
+const BETWEEN_TASKS: Duration = Duration::from_secs(2);
 
 /// One part of the application and the problems found there, or why it could not be checked.
 struct Check {
@@ -252,7 +254,7 @@ pub async fn run(actuator: &Actuator) -> Result<Report, String> {
         threads(actuator),
         actuator.get("httpexchanges"),
         server_errors(actuator),
-        actuator.get("scheduledtasks"),
+        scheduled_tasks(actuator),
         actuator.get("flyway"),
         actuator.get("securityfilterchains"),
         heap(actuator),
@@ -298,7 +300,10 @@ pub async fn run(actuator: &Actuator) -> Result<Report, String> {
                 )
             }),
         },
-        check("scheduled tasks", tasks, scheduledtasks::problems),
+        Check {
+            name: "scheduled tasks",
+            result: tasks,
+        },
         check("Flyway migrations", flyway, migrations::problems),
         check("Spring Security", chains, security::problems),
         Check {
@@ -357,6 +362,22 @@ pub async fn run(actuator: &Actuator) -> Result<Report, String> {
         });
     }
     Ok(Report::of(checks))
+}
+
+async fn scheduled_tasks(actuator: &Actuator) -> Result<Vec<String>, String> {
+    let tasks = async || {
+        actuator
+            .get("scheduledtasks")
+            .await
+            .map_err(|error| format!("{error:#}"))
+    };
+    let first = tasks().await?;
+    let mut problems = scheduledtasks::problems(&first);
+    if scheduledtasks::has_waiting(&first) {
+        tokio::time::sleep(BETWEEN_TASKS).await;
+        problems.extend(scheduledtasks::starved(&first, &tasks().await?));
+    }
+    Ok(problems)
 }
 
 async fn threads(actuator: &Actuator) -> Result<Vec<String>, String> {

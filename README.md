@@ -23,7 +23,7 @@ A single binary, no JVM or Node.js needed.
 | `compare_config` | `/env` | Which properties differ between two applications, e.g. staging and production? Only with several `--app` |
 | `conditions` | `/conditions` | Why is an auto-configuration or bean method active or not? |
 | `metrics` | `/metrics` or `/prometheus` | Which metrics exist, what are their current values and how fast do they change? |
-| `slow_endpoints` | `/metrics` | Which endpoints are slow, take most of the time or fail? With `outgoing`, which other service is slow? |
+| `slow_endpoints` | `/metrics` | Which endpoints are slow, take most of the time or fail? With `outgoing`, which other service is slow? With `seconds`, what is slow right now? |
 | `memory` | `/metrics` | How full is the heap, what uses memory outside of it and how long does the garbage collector pause the application? |
 | `connection_pools` | `/metrics` | Are all database connections in use, who waits for one and how long are they held? |
 | `thread_pools` | `/metrics` | Are the threads of the web server or of `@Async` and `@Scheduled` busy, which tasks wait and why does a pool not grow? |

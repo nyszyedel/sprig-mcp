@@ -21,7 +21,7 @@ const SENSITIVE: [&str; 10] = [
 /// The field of the report, its title and the text for each entry.
 type Finding = (&'static str, &'static str, fn(&Value) -> String);
 
-const FINDINGS: [Finding; 12] = [
+const FINDINGS: [Finding; 13] = [
     ("shadowed", "Shadowed chains", shadowed_chain),
     ("shadowedRules", "Rules that never apply", shadowed_rule),
     (
@@ -54,6 +54,7 @@ const FINDINGS: [Finding; 12] = [
         "Endpoints that change data without a login",
         open_write,
     ),
+    ("openH2Consoles", "Open H2 console", open_h2_console),
     (
         "weakPasswordEncoders",
         "Weak password encoders",
@@ -470,10 +471,18 @@ fn open_write(entry: &Value) -> String {
     )
 }
 
+fn open_h2_console(entry: &Value) -> String {
+    format!(
+        "Everybody can open the H2 console at {}. Whoever knows the database login can run any SQL there, and with it code on the server. Fix: spring.h2.console.enabled=false outside of development",
+        text(&entry["path"])
+    )
+}
+
 fn unchecked_audience(entry: &Value) -> String {
     format!(
-        "{} accepts tokens that the authorization server issued for other applications, so whoever runs one of them can use the tokens of its users here. Fix: spring.security.oauth2.resourceserver.jwt.audiences",
-        text(&entry["beanName"])
+        "{} accepts tokens that the authorization server issued for other applications, so whoever runs one of them can use the tokens of its users here. Fix: {}",
+        text(&entry["beanName"]),
+        text(&entry["fix"])
     )
 }
 
@@ -834,10 +843,20 @@ mod tests {
     }
 
     #[test]
+    fn finds_an_open_h2_console() {
+        let report = json!({ "chains": [], "openH2Consoles": [{ "path": "/h2-console/*" }] });
+        assert!(
+            problems(&report)[0].starts_with("Everybody can open the H2 console at /h2-console/*.")
+        );
+        assert!(summarize(&report).contains("Open H2 console:\n  Everybody"));
+    }
+
+    #[test]
     fn finds_tokens_for_other_applications() {
-        let report = json!({ "chains": [], "uncheckedAudiences": [{ "beanName": "jwtDecoderByIssuerUri" }] });
+        let report = json!({ "chains": [], "uncheckedAudiences": [{ "beanName": "jwtDecoderByIssuerUri", "fix": "Set the audience." }] });
         let problems = problems(&report);
         assert!(problems[0].starts_with("jwtDecoderByIssuerUri accepts tokens"));
+        assert!(problems[0].ends_with("Fix: Set the audience."));
         assert!(
             summarize(&report).contains("Tokens for other applications:\n  jwtDecoderByIssuerUri")
         );

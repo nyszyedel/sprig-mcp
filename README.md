@@ -26,6 +26,7 @@ A single binary, no JVM or Node.js needed.
 | `slow_endpoints` | `/metrics` | Which endpoints are slow, take most of the time or fail? With `outgoing`, which other service is slow? |
 | `memory` | `/metrics` | How full is the heap, what uses memory outside of it and how long does the garbage collector pause the application? |
 | `connection_pools` | `/metrics` | Are all database connections in use, who waits for one and how long are they held? |
+| `thread_pools` | `/metrics` | Are the threads of the web server or of `@Async` and `@Scheduled` busy, which tasks wait and why does a pool not grow? |
 | `loggers` | `/loggers` | Which log level does a logger have and is it configured or inherited? |
 | `scheduled_tasks` | `/scheduledtasks` | When does a scheduled job run and did its last run fail? |
 | `quartz_jobs` | `/quartz` | Which Quartz jobs exist, when do they run and is a trigger paused? |
@@ -59,7 +60,7 @@ A single binary, no JVM or Node.js needed.
 
 `security` and `simulate_request` need [spring-security-inspector](https://github.com/nyszyedel/spring-security-inspector) in the application, `explain_request` shows more with it. `http_exchanges` needs an `HttpExchangeRepository` bean, e.g. `InMemoryHttpExchangeRepository`, otherwise Spring Boot does not record requests. `audit_events` needs an `AuditEventRepository` bean the same way, e.g. `InMemoryAuditEventRepository`. `startup` needs a `BufferingApplicationStartup` on the `SpringApplication`. `circuit_breakers` needs `resilience4j-spring-boot3` or `resilience4j-spring-boot4`. `gateway_routes` needs Spring Cloud Gateway with `management.endpoint.gateway.access=read-only`. `dependencies` needs an SBOM, which Spring Boot packages when the build applies the CycloneDX plugin. `logfile` and `exceptions` need `logging.file.name` or `logging.file.path`, and pass log lines to the agent as they are, so check that the log contains no secrets.
 
-From version 2.0 on, sprig-mcp offers only the tools the application can answer, so an agent does not carry the descriptions of 35 tools for an application without Kafka, Quartz or a gateway. It asks the Actuator once when it starts and names the tools it left out to the agent. After you expose more endpoints, restart sprig-mcp. If an application is not running yet, or with `--all-tools`, it offers everything.
+From version 2.0 on, sprig-mcp offers only the tools the application can answer, so an agent does not carry the descriptions of 36 tools for an application without Kafka, Quartz or a gateway. It asks the Actuator once when it starts and names the tools it left out to the agent. After you expose more endpoints, restart sprig-mcp. If an application is not running yet, or with `--all-tools`, it offers everything.
 
 ## Prompts
 

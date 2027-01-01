@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use anyhow::Result;
 use tokio::{sync::Semaphore, task::JoinSet};
@@ -15,7 +15,7 @@ struct Traffic {
     count: f64,
     failed: f64,
     total_millis: f64,
-    max_millis: f64,
+    max_millis: Option<f64>,
 }
 
 /// Where the time goes: requests by endpoint from `http.server.requests` or `http.client.requests`.
@@ -24,10 +24,43 @@ pub async fn report(
     metric: &'static str,
     query: Option<&str>,
 ) -> Result<String> {
+    Ok(match collect(actuator, metric, query).await? {
+        Some((traffic, unread)) => with_unread(summarize(traffic), unread),
+        None => format!("{metric} has no measurements yet."),
+    })
+}
+
+/// The same for the requests of the next seconds only.
+pub async fn watch(
+    actuator: &Actuator,
+    metric: &'static str,
+    query: Option<&str>,
+    time: Duration,
+) -> Result<String> {
+    let (before, _) = collect(actuator, metric, query).await?.unwrap_or_default();
+    tokio::time::sleep(time).await;
+    let (after, unread) = collect(actuator, metric, query).await?.unwrap_or_default();
+    Ok(with_unread(
+        summarize_change(&before, after, time.as_secs()),
+        unread,
+    ))
+}
+
+fn with_unread(mut summary: String, unread: usize) -> String {
+    if unread > 0 {
+        summary.push_str(&format!("\n{unread} endpoints could not be read."));
+    }
+    summary
+}
+
+/// The traffic of each endpoint and how many could not be read, or nothing if there is no such metric yet.
+async fn collect(
+    actuator: &Actuator,
+    metric: &'static str,
+    query: Option<&str>,
+) -> Result<Option<(Vec<Traffic>, usize)>> {
     let all = match actuator.get_with("metrics", &[metric], &[]).await {
-        Err(error) if error.to_string().contains("returned 404") => {
-            return Ok(format!("{metric} has no measurements yet."));
-        }
+        Err(error) if error.to_string().contains("returned 404") => return Ok(None),
         result => result?,
     };
     let needle = query.unwrap_or_default().to_lowercase();
@@ -52,11 +85,7 @@ pub async fn report(
             Err(_) => unread += 1,
         }
     }
-    let mut summary = summarize(traffic);
-    if unread > 0 {
-        summary.push_str(&format!("\n{unread} endpoints could not be read."));
-    }
-    Ok(summary)
+    Ok(Some((traffic, unread)))
 }
 
 async fn measure(actuator: &Actuator, metric: &str, uri: &str) -> Result<Vec<Traffic>> {
@@ -95,7 +124,7 @@ async fn measure(actuator: &Actuator, metric: &str, uri: &str) -> Result<Vec<Tra
             count: metrics::value(&requests, "COUNT").unwrap_or_default(),
             failed,
             total_millis: millis("TOTAL_TIME"),
-            max_millis: millis("MAX"),
+            max_millis: Some(millis("MAX")),
         });
     }
     Ok(traffic)
@@ -106,10 +135,34 @@ fn is_failure(status: &str) -> bool {
     status.starts_with('5') || ["IO_ERROR", "CLIENT_ERROR"].contains(&status)
 }
 
-fn summarize(mut traffic: Vec<Traffic>) -> String {
+fn summarize(traffic: Vec<Traffic>) -> String {
+    let title = "Requests since the start, the endpoints that took most of the time first. The maximum covers only the last minutes:";
+    list(title, traffic).unwrap_or_else(|| "No requests recorded for these endpoints.".to_owned())
+}
+
+/// Only what was added. The maximum is left out, because it also covers the minutes before.
+fn summarize_change(before: &[Traffic], mut after: Vec<Traffic>, seconds: u64) -> String {
+    for endpoint in &mut after {
+        endpoint.max_millis = None;
+        let earlier = before.iter().find(|old| old.endpoint == endpoint.endpoint);
+        // After a restart of the application the numbers begin at zero again.
+        if let Some(old) = earlier.filter(|old| old.count <= endpoint.count) {
+            endpoint.count -= old.count;
+            endpoint.failed -= old.failed;
+            endpoint.total_millis -= old.total_millis;
+        }
+    }
+    let title = format!(
+        "Requests that ended within {seconds} s, the endpoints that took most of the time first:"
+    );
+    list(&title, after)
+        .unwrap_or_else(|| format!("No request to these endpoints ended within {seconds} s."))
+}
+
+fn list(title: &str, mut traffic: Vec<Traffic>) -> Option<String> {
     traffic.retain(|endpoint| endpoint.count > 0.0);
     if traffic.is_empty() {
-        return "No requests recorded for these endpoints.".to_owned();
+        return None;
     }
     traffic.sort_by(|left, right| {
         right
@@ -118,10 +171,7 @@ fn summarize(mut traffic: Vec<Traffic>) -> String {
             .then_with(|| left.endpoint.cmp(&right.endpoint))
     });
     let total: f64 = traffic.iter().map(|endpoint| endpoint.total_millis).sum();
-    let mut lines = vec![
-        "Requests since the start, the endpoints that took most of the time first. The maximum covers only the last minutes:"
-            .to_owned(),
-    ];
+    let mut lines = vec![title.to_owned()];
     // Failing endpoints are shown even if they are fast.
     let shown =
         |(position, endpoint): &(usize, &Traffic)| *position < LIMIT || endpoint.failed > 0.0;
@@ -133,7 +183,7 @@ fn summarize(mut traffic: Vec<Traffic>) -> String {
             traffic.len() - visible.len()
         ));
     }
-    lines.join("\n")
+    Some(lines.join("\n"))
 }
 
 fn line(endpoint: &Traffic, total: f64) -> String {
@@ -143,11 +193,14 @@ fn line(endpoint: &Traffic, total: f64) -> String {
         0.0
     };
     let mut line = format!(
-        "  {}: {} requests, mean {:.1} ms, max {:.1} ms, {share:.0} % of the time",
+        "  {}: {} requests, mean {:.1} ms{}, {share:.0} % of the time",
         endpoint.endpoint,
         endpoint.count,
         endpoint.total_millis / endpoint.count,
-        endpoint.max_millis
+        endpoint
+            .max_millis
+            .map(|max| format!(", max {max:.1} ms"))
+            .unwrap_or_default()
     );
     if endpoint.failed > 0.0 {
         line.push_str(&format!(", {} FAILED", endpoint.failed));
@@ -172,7 +225,7 @@ mod tests {
             count,
             failed,
             total_millis,
-            max_millis: 80.0,
+            max_millis: Some(80.0),
         }
     }
 
@@ -188,6 +241,36 @@ mod tests {
              POST /slow: 10 requests, mean 300.0 ms, max 80.0 ms, 75 % of the time, 2 FAILED\n  \
              GET /fast: 1000 requests, mean 1.0 ms, max 80.0 ms, 25 % of the time"
         );
+    }
+
+    #[test]
+    fn shows_only_the_requests_in_between() {
+        let before = [
+            traffic("GET /orders", 1000.0, 7.0, 1000.0),
+            traffic("GET /idle", 5.0, 5.0, 10.0),
+        ];
+        let after = vec![
+            traffic("GET /orders", 1010.0, 9.0, 3000.0),
+            traffic("GET /idle", 5.0, 5.0, 10.0),
+            traffic("GET /new", 1.0, 0.0, 0.0),
+        ];
+        assert_eq!(
+            summarize_change(&before, after, 10),
+            "Requests that ended within 10 s, the endpoints that took most of the time first:\n  \
+             GET /orders: 10 requests, mean 200.0 ms, 100 % of the time, 2 FAILED\n  \
+             GET /new: 1 requests, mean 0.0 ms, 0 % of the time"
+        );
+        assert_eq!(
+            summarize_change(&before, Vec::new(), 10),
+            "No request to these endpoints ended within 10 s."
+        );
+    }
+
+    #[test]
+    fn counts_from_zero_after_a_restart() {
+        let before = [traffic("GET /orders", 1000.0, 0.0, 1000.0)];
+        let after = vec![traffic("GET /orders", 3.0, 0.0, 30.0)];
+        assert!(summarize_change(&before, after, 5).contains("3 requests, mean 10.0 ms"));
     }
 
     #[test]

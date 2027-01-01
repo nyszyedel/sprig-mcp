@@ -279,6 +279,8 @@ pub struct SlowEndpointsRequest {
     query: Option<String>,
     /// true for the requests the application sends to other services instead of those it receives.
     outgoing: Option<bool>,
+    /// Count only the requests of the next seconds instead of all since the start, at most 20. To see what is slow or fails now.
+    seconds: Option<u64>,
     /// Name of the application, the default one if absent.
     app: Option<String>,
 }
@@ -680,7 +682,7 @@ impl Sprig {
     }
 
     #[tool(
-        description = "Which endpoints are slow or fail: number of requests since the start, mean and maximum duration, share of the total time and server errors by endpoint. With outgoing, the same for requests to other services, to see whether one of them slows the application down."
+        description = "Which endpoints are slow or fail: number of requests since the start, mean and maximum duration, share of the total time and server errors by endpoint. With outgoing, the same for requests to other services, to see whether one of them slows the application down. With seconds, only the traffic of that time."
     )]
     async fn slow_endpoints(
         &self,
@@ -692,9 +694,15 @@ impl Sprig {
             "http.server.requests"
         };
         let actuator = self.actuator(request.app.as_deref())?;
-        traffic::report(actuator, metric, request.query.as_deref())
-            .await
-            .map_err(|error| format!("{error:#}"))
+        let query = request.query.as_deref();
+        match request.seconds {
+            Some(seconds) => {
+                let time = Duration::from_secs(seconds.clamp(1, MAX_WATCH));
+                traffic::watch(actuator, metric, query, time).await
+            }
+            None => traffic::report(actuator, metric, query).await,
+        }
+        .map_err(|error| format!("{error:#}"))
     }
 
     #[tool(

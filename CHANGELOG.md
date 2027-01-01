@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `thread_pools` tool: busy threads of Tomcat or Jetty and of each executor, tasks that wait and why a pool does not grow
+
 ## 2.0.0
 
 - **Changed:** sprig-mcp offers only tools whose endpoints the running application exposes, which leaves more of the agent's context for your code. `--all-tools` offers all of them as before

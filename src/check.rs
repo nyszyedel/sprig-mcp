@@ -9,7 +9,7 @@ use crate::server::App;
 const STARTUP_LIMIT: Duration = Duration::from_secs(3);
 
 /// Tools with the endpoints they read, one of them is enough, and what an application needs to have them.
-const TOOLS: [(&str, &[&str], &str); 35] = [
+const TOOLS: [(&str, &[&str], &str); 36] = [
     ("health", &["health"], ""),
     ("info", &["info"], ""),
     ("mappings", &["mappings"], ""),
@@ -25,6 +25,7 @@ const TOOLS: [(&str, &[&str], &str); 35] = [
         "",
     ),
     ("connection_pools", &["metrics", "prometheus"], ""),
+    ("thread_pools", &["metrics", "prometheus"], ""),
     ("loggers", &["loggers"], ""),
     ("thread_dump", &["threaddump"], ""),
     ("profile", &["threaddump"], ""),
@@ -241,7 +242,7 @@ mod tests {
             .filter(|id| !["beans", "flyway", "liquibase"].contains(id))
             .collect();
         let report = report(&exposed);
-        assert!(report.starts_with("  33 of 35 tools work: health, info, mappings, config,"));
+        assert!(report.starts_with("  34 of 36 tools work: health, info, mappings, config,"));
         assert!(report.ends_with(
             "\n  To get the others, add to management.endpoints.web.exposure.include: beans,flyway,liquibase\n  \
              migrations also needs Flyway or Liquibase"

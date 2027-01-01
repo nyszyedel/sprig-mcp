@@ -22,7 +22,7 @@ use crate::{
     dependencies, diagnosis, exceptions, gateway, health, heap, httpexchanges, info, integration,
     kafka, logfile, loggers, mappings, memory, metrics, migrations, modules, osv, osv::Osv, pools,
     profile, quartz, request, scheduledtasks, security, sessions, snapshot::Snapshot, startup,
-    threaddump, traffic,
+    threaddump, threads, traffic,
 };
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -705,6 +705,16 @@ impl Sprig {
         Parameters(request): Parameters<AppRequest>,
     ) -> Result<String, String> {
         pools::report(self.actuator(request.app.as_deref())?).await
+    }
+
+    #[tool(
+        description = "Thread pools: busy threads of the web server (Tomcat, Jetty) and of each executor behind @Async and @Scheduled, tasks that wait in their queues and why a pool does not grow. For tasks that start late or 'TaskRejectedException'."
+    )]
+    async fn thread_pools(
+        &self,
+        Parameters(request): Parameters<AppRequest>,
+    ) -> Result<String, String> {
+        threads::report(self.actuator(request.app.as_deref())?).await
     }
 
     #[tool(

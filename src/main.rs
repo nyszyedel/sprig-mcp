@@ -43,6 +43,7 @@ mod settings;
 mod snapshot;
 mod startup;
 mod threaddump;
+mod threads;
 mod traffic;
 
 use std::{

@@ -21,7 +21,7 @@ const SENSITIVE: [&str; 10] = [
 /// The field of the report, its title and the text for each entry.
 type Finding = (&'static str, &'static str, fn(&Value) -> String);
 
-const FINDINGS: [Finding; 11] = [
+const FINDINGS: [Finding; 12] = [
     ("shadowed", "Shadowed chains", shadowed_chain),
     ("shadowedRules", "Rules that never apply", shadowed_rule),
     (
@@ -58,6 +58,11 @@ const FINDINGS: [Finding; 11] = [
         "weakPasswordEncoders",
         "Weak password encoders",
         weak_encoder,
+    ),
+    (
+        "uncheckedAudiences",
+        "Tokens for other applications",
+        unchecked_audience,
     ),
     (
         "mixedRolePrefixes",
@@ -465,6 +470,13 @@ fn open_write(entry: &Value) -> String {
     )
 }
 
+fn unchecked_audience(entry: &Value) -> String {
+    format!(
+        "{} accepts tokens that the authorization server issued for other applications, so whoever runs one of them can use the tokens of its users here. Fix: spring.security.oauth2.resourceserver.jwt.audiences",
+        text(&entry["beanName"])
+    )
+}
+
 fn session_fixation(entry: &Value) -> String {
     format!(
         "{} for {} keeps the session id when a user logs in, so an attacker who planted the id before is logged in, too. Fix: remove sessionFixation().none()",
@@ -819,6 +831,16 @@ mod tests {
         let expected = "PasswordEncoder encoder does not protect new passwords, NoOpPasswordEncoder stores them as plain text. Fix: PasswordEncoderFactories.createDelegatingPasswordEncoder()";
         assert_eq!(problems(&report), [expected]);
         assert!(summarize(&report).ends_with(&format!("Weak password encoders:\n  {expected}")));
+    }
+
+    #[test]
+    fn finds_tokens_for_other_applications() {
+        let report = json!({ "chains": [], "uncheckedAudiences": [{ "beanName": "jwtDecoderByIssuerUri" }] });
+        let problems = problems(&report);
+        assert!(problems[0].starts_with("jwtDecoderByIssuerUri accepts tokens"));
+        assert!(
+            summarize(&report).contains("Tokens for other applications:\n  jwtDecoderByIssuerUri")
+        );
     }
 
     #[test]

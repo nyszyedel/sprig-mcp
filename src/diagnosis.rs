@@ -436,7 +436,7 @@ fn executor_problem(
         ""
     };
     Some(format!(
-        "{queued} tasks wait in {name} while all of its {active} threads are busy{consequence}"
+        "{queued} tasks wait in {name} while all of its {active} threads are busy{consequence}, see thread_pools"
     ))
 }
 
@@ -801,7 +801,7 @@ mod tests {
         assert!(diagnose(&server).await.unwrap().starts_with(
             "3 problems found:\n\
              - request threads: 190 of 200 threads are busy, further requests have to wait, see profile and slow_endpoints\n\
-             - async tasks: 250 tasks wait in mailExecutor while all of its 8 threads are busy\n\
+             - async tasks: 250 tasks wait in mailExecutor while all of its 8 threads are busy, see thread_pools\n\
              - garbage collection: 42 % of the CPU time goes into garbage collection"
         ));
     }
@@ -826,7 +826,9 @@ mod tests {
         assert_eq!(executor_problem("tasks", 5.0, 1e9, 8.0, 8.0), None);
         assert_eq!(executor_problem("direct", 0.0, 0.0, 8.0, 8.0), None);
         let full = executor_problem("mail", 10.0, 0.0, 2.0, 2.0).unwrap();
-        assert!(full.ends_with("its queue is full and further tasks can be rejected"));
+        assert!(
+            full.ends_with("its queue is full and further tasks can be rejected, see thread_pools")
+        );
     }
 
     #[test]

@@ -3,7 +3,7 @@
   "name": "io.github.nyszyedel/sprig-mcp",
   "title": "sprig",
   "description": "Inspect a running Spring Boot application through Actuator: errors, config, security, performance",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "repository": {
     "url": "https://github.com/nyszyedel/sprig-mcp",
     "source": "github"
@@ -12,7 +12,7 @@
     {
       "registryType": "cargo",
       "identifier": "sprig-mcp",
-      "version": "2.0.0",
+      "version": "2.1.0",
       "transport": { "type": "stdio" },
       "packageArguments": [
         {

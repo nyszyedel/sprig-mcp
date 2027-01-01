@@ -89,17 +89,19 @@ async fn executors(actuator: &Actuator) -> Result<Vec<(String, Pool)>, String> {
 }
 
 fn describe(name: &str, pool: &Pool) -> String {
-    let max = match pool.max {
-        max if max >= UNLIMITED => "any number".to_owned(),
-        max => format!("at most {max}"),
+    let limit = match pool.max {
+        max if max <= pool.core => String::new(),
+        max if max >= UNLIMITED => ", grows without limit".to_owned(),
+        max => format!(", grows to {max}"),
     };
     let space = match pool.remaining {
         remaining if remaining >= UNLIMITED => "no limit".to_owned(),
+        0.0 => "queue full".to_owned(),
         remaining => format!("space for {remaining} more"),
     };
     format!(
-        "{name}: {} of {} threads busy, grows from {} to {max}, {} tasks queued ({space}), {} completed",
-        pool.active, pool.size, pool.core, pool.queued, pool.completed
+        "{name}: {} of {} threads busy{limit}, tasks queued: {} ({space}), completed: {}",
+        pool.active, pool.size, pool.queued, pool.completed
     )
 }
 
@@ -197,7 +199,7 @@ mod tests {
         assert_eq!(
             report_of(&server).await.unwrap(),
             "tomcat (requests): 3 of at most 200 threads busy, 10 started\n\
-             mail: 2 of 2 threads busy, grows from 2 to at most 4, 7 tasks queued (space for 93 more), 1200 completed\n  \
+             mail: 2 of 2 threads busy, grows to 4, tasks queued: 7 (space for 93 more), completed: 1200\n  \
              All threads are busy and tasks wait, see thread_dump for what the threads do."
         );
     }
@@ -215,7 +217,12 @@ mod tests {
             .expect(1)
             .mount(&server)
             .await;
-        assert!(report_of(&server).await.unwrap().contains("5 tasks queued"));
+        assert!(
+            report_of(&server)
+                .await
+                .unwrap()
+                .contains("tasks queued: 5")
+        );
     }
 
     #[tokio::test]
@@ -258,7 +265,7 @@ mod tests {
         assert!(advice(&endless).unwrap().starts_with("Tasks wait although"));
         assert_eq!(
             describe("applicationTaskExecutor", &endless),
-            "applicationTaskExecutor: 8 of 8 threads busy, grows from 8 to any number, 5 tasks queued (no limit), 1 completed"
+            "applicationTaskExecutor: 8 of 8 threads busy, grows without limit, tasks queued: 5 (no limit), completed: 1"
         );
     }
 
@@ -269,6 +276,10 @@ mod tests {
             ..busy()
         };
         assert!(advice(&full).unwrap().starts_with("Full"));
+        assert_eq!(
+            describe("mail", &full),
+            "mail: 8 of 8 threads busy, tasks queued: 5 (queue full), completed: 1"
+        );
         assert!(advice(&busy()).unwrap().starts_with("All threads are busy"));
     }
 
